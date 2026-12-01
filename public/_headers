@@ -7,22 +7,28 @@
   Cache-Control: public, max-age=0, must-revalidate
 
 /assets/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
 /fonts/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 
 /core/busytex/*
+  ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
   Cross-Origin-Resource-Policy: same-origin
 
 /core/busytex/chunks/manifest.json
+  ! Cache-Control
   Cache-Control: public, max-age=3600, must-revalidate
   Cross-Origin-Resource-Policy: same-origin
 
 /pdfjs/*
+  ! Cache-Control
   Cache-Control: public, max-age=86400, stale-while-revalidate=2592000
 
 /packages/*
+  ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
   Access-Control-Allow-Origin: *

@@ -23,7 +23,7 @@ describe('Security Headers, CSP Tightening & Target Consolidation (S4f, S4d)', (
 
   it('public/_headers contains immutable cache rule for /fonts/*', () => {
     expect(headersContent).toContain('/fonts/*');
-    expect(headersContent).toMatch(/\/fonts\/\*\s+Cache-Control: public, max-age=31536000, immutable/);
+    expect(headersContent).toMatch(/\/fonts\/\*\s+(?:!\s*Cache-Control\s+)?Cache-Control: public, max-age=31536000, immutable/);
   });
 
   it('public/_headers does not contain ineffective subresource COEP on /core/busytex/*', () => {
