@@ -319,7 +319,7 @@ export const SymbolPaletteModal: React.FC<Props> = ({
   // Sync initialTab when modal opens
   useEffect(() => {
     if (isOpen && initialTab) {
-      setActiveTab(initialTab);
+      queueMicrotask(() => setActiveTab(initialTab));
     }
   }, [isOpen, initialTab]);
 

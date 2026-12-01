@@ -106,10 +106,13 @@ describe('Misplaced Alignment Tab (&) Quick-Fix & Diagnostics', () => {
     }: {
       compilerDiagnostics: any[];
     }) {
-      hookResult = useUnifiedDiagnostics({
+      const result = useUnifiedDiagnostics({
         parserDiagnostics: [],
         compilerDiagnostics,
         activeFileName: 'main.tex',
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     }

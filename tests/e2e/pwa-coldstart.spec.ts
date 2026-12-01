@@ -36,7 +36,7 @@ test.describe('Stage 8: Instant Cold-Start, Service Worker Pre-Caching & Desktop
     expect(acceptedExtensions).toContain('.bib');
   });
 
-  test('Service Worker registers and caches application shell', async ({ page, context }) => {
+  test('Service Worker registers and caches application shell', async ({ page }) => {
     test.setTimeout(180_000);
 
     await openWorkspace(page, {

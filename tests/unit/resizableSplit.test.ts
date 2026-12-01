@@ -11,7 +11,10 @@ describe('Resizable Split Hook (useResizableSplit)', () => {
   let currentHook: ReturnType<typeof useResizableSplit>;
 
   function TestComponent({ options }: { options?: UseResizableSplitOptions }) {
-    currentHook = useResizableSplit(options);
+    const result = useResizableSplit(options);
+    React.useEffect(() => {
+      currentHook = result;
+    });
     return null;
   }
 

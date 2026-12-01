@@ -322,6 +322,41 @@ export async function verifyShareKeyWithServer(
     }
 
     try {
+      const storageKey = `teeex_room_tokens_${roomId}`;
+      const { data: rpcData, error: rpcError } = await supabase.rpc('verify_share_edit_token', {
+        p_project_id: roomId,
+        p_token: key,
+      });
+
+      const rpcRow = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (!rpcError) {
+        if (!rpcRow || !rpcRow.role) {
+          return null;
+        }
+        if (rpcRow.expires_at && new Date(rpcRow.expires_at).getTime() < Date.now()) {
+          return null;
+        }
+        if (rpcRow.role === 'editor') {
+          const derived = `vw_${sha256Sync(`${roomId}:${key}`).slice(0, 24)}`;
+          try {
+            localStorage.setItem(storageKey, JSON.stringify({
+              editToken: key,
+              viewToken: derived,
+              createdAt: Date.now(),
+              expiresAt: rpcRow.expires_at ? new Date(rpcRow.expires_at).getTime() : null,
+              isRevoked: false,
+            }));
+          } catch {}
+          return 'editor';
+        }
+        return 'viewer';
+      }
+
+      // Compatibility fallback only if RPC is absent (e.g. pre-0006 or mocked unit test)
+      if (rpcError.code !== 'PGRST202') {
+        return 'viewer';
+      }
+
       const editHash = sha256Sync(key);
       const { data, error } = await supabase
         .from('projects')
@@ -342,8 +377,6 @@ export async function verifyShareKeyWithServer(
       }
 
       if (data.edit_token_hash === editHash) {
-        // Cryptographically verified by server RLS and matching hash!
-        const storageKey = `teeex_share_tokens_${roomId}`;
         const derived = `vw_${sha256Sync(`${roomId}:${key}`).slice(0, 24)}`;
         try {
           localStorage.setItem(storageKey, JSON.stringify({

@@ -31,7 +31,10 @@ describe('PWA Desktop Hooks (Stage 8)', () => {
     let pwaHook: ReturnType<typeof usePwaInstall>;
 
     function PwaTestComponent() {
-      pwaHook = usePwaInstall();
+      const result = usePwaInstall();
+      React.useEffect(() => {
+        pwaHook = result;
+      });
       return null;
     }
 

@@ -475,10 +475,45 @@ export function generateTableOfContents(code: string, _rawLines?: string[]): Toc
   return items;
 }
 
+function collectPackagesFromText(text: string, out: Set<string>): void {
+  const pkgRegex = /\\(?:usepackage|RequirePackage)(?:\s*\[[^\]]*\])?\s*\{([^}]+)\}/gs;
+  for (const m of text.matchAll(pkgRegex)) {
+    for (const raw of m[1].split(',')) {
+      const name = raw.trim();
+      if (name) out.add(name);
+    }
+  }
+}
+
+function countUnescapedSingleDollars(line: string): { singleCount: number; doubleToggles: number } {
+  let singleCount = 0;
+  let doubleToggles = 0;
+  let i = 0;
+
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (ch === '$') {
+      if (i + 1 < line.length && line[i + 1] === '$') {
+        doubleToggles++;
+        i += 2;
+        continue;
+      }
+      singleCount++;
+    }
+    i++;
+  }
+
+  return { singleCount, doubleToggles };
+}
+
 /**
  * High-speed LaTeX Diagnostic Linter
  */
-export function diagnoseLatex(code: string): Diagnostic[] {
+export function diagnoseLatex(code: string, files?: ProjectFile[]): Diagnostic[] {
   const diagnostics: Diagnostic[] = [];
   const shieldedCode = shieldVerbatimBlocks(code);
   const lines = shieldedCode.split('\n');
@@ -489,11 +524,16 @@ export function diagnoseLatex(code: string): Diagnostic[] {
   let documentClosed = false;
   let documentClosedLine = 0;
   let trailingContentReported = false;
+  let inDoubleDollarMath = false;
+  let inBracketMath = false;
 
-  for (let i = 0; i < lines.length; i++) {
-    const pkgMatch = lines[i].match(/\\usepackage(?:\[.*?\])?\{([^}]+)\}/);
-    if (pkgMatch) {
-      pkgMatch[1].split(',').forEach(p => validPreamblePackages.add(p.trim()));
+  // Scan active file (including multi-line \usepackage / \RequirePackage) + project preamble/transcluded files
+  collectPackagesFromText(shieldedCode, validPreamblePackages);
+  if (files && files.length > 0) {
+    for (const f of files) {
+      if (f.content && (f.name.endsWith('.tex') || f.name.endsWith('.sty') || f.name.endsWith('.cls'))) {
+        collectPackagesFromText(f.content, validPreamblePackages);
+      }
     }
   }
 
@@ -671,8 +711,21 @@ export function diagnoseLatex(code: string): Diagnostic[] {
       }
     }
 
-    const dollarCount = (effectiveLine.match(/(?<!\\)\$/g) || []).length;
-    if (dollarCount % 2 !== 0) {
+    const { singleCount, doubleToggles } = countUnescapedSingleDollars(effectiveLine);
+    if (doubleToggles % 2 !== 0) {
+      inDoubleDollarMath = !inDoubleDollarMath;
+    }
+    if (/(?:^|[^\\])(?:\\\\)*\\\[/.test(effectiveLine)) {
+      inBracketMath = true;
+    }
+    if (/(?:^|[^\\])(?:\\\\)*\\\]/.test(effectiveLine)) {
+      inBracketMath = false;
+    }
+    const inDisplayMathEnv = envStack.some((e) =>
+      /^(equation|equation\*|align|align\*|gather|gather\*|multline|multline\*|displaymath|flalign|flalign\*)$/.test(e.name)
+    );
+
+    if (!inDoubleDollarMath && !inBracketMath && !inDisplayMathEnv && singleCount % 2 !== 0) {
       diagnostics.push({
         id: `unclosed-inline-math-${lineNum}`,
         line: lineNum,

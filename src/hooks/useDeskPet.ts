@@ -19,7 +19,7 @@ import {
   type ActiveToyMode,
   type YarnBallState,
 } from "../utils/felineEngine";
-﻿import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { DeskPetAudioEngine } from '../services/deskPetAudio';
 
 export type DeskPetActionState =
@@ -584,22 +584,6 @@ export function useDeskPet({
     return true;
   });
 
-  const resetPositionToDock = useCallback(() => {
-    setPerchX(28);
-    setPerchY(36);
-    setPacingOffset(0);
-    setIsSnappedToDock(true);
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(PERCH_X_STORAGE_KEY, '28');
-        window.localStorage.setItem(PERCH_Y_STORAGE_KEY, '36');
-        window.localStorage.setItem(SNAPPED_STORAGE_KEY, 'true');
-      }
-    } catch {
-      // Ignore
-    }
-  }, []);
-
   const [state, setState] = useState<DeskPetActionState>('idle');
   const [drives, setDrives] = useState<FelineDrives>(DEFAULT_FELINE_DRIVES);
   const [gazeOffset, setGazeOffset] = useState<GazeVector>({ x: 0, y: 0 });
@@ -624,6 +608,22 @@ export function useDeskPet({
   const [direction, setDirection] = useState<'left' | 'right'>('right');
   const [pacingOffset, setPacingOffset] = useState<number>(0);
   const [dodgeOffsetX, setDodgeOffsetX] = useState<number>(0);
+
+  const resetPositionToDock = useCallback(() => {
+    setPerchX(28);
+    setPerchY(36);
+    setPacingOffset(0);
+    setIsSnappedToDock(true);
+    try {
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(PERCH_X_STORAGE_KEY, '28');
+        window.localStorage.setItem(PERCH_Y_STORAGE_KEY, '36');
+        window.localStorage.setItem(SNAPPED_STORAGE_KEY, 'true');
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
   const [petCount, setPetCount] = useState<number>(0);
   const [isReducedMotion, setIsReducedMotion] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -781,7 +781,7 @@ export function useDeskPet({
   // Caret auto-dodge: hop horizontally if active editor caret enters mascot hitbox
   useEffect(() => {
     if (!isEnabled || isPaused || isReducedMotion || !caretViewportRect || typeof window === 'undefined') {
-      setDodgeOffsetX(0);
+      queueMicrotask(() => setDodgeOffsetX(0));
       return;
     }
     const petRight = window.innerWidth - perchX - pacingOffset;
@@ -796,11 +796,13 @@ export function useDeskPet({
       caretViewportRect.top < petBottom + pad &&
       caretViewportRect.bottom > petTop - pad;
 
-    if (!overlaps) {
-      setDodgeOffsetX(0);
-    } else {
-      setDodgeOffsetX(petLeft > window.innerWidth * 0.5 ? 120 : -120);
-    }
+    queueMicrotask(() => {
+      if (!overlaps) {
+        setDodgeOffsetX(0);
+      } else {
+        setDodgeOffsetX(petLeft > window.innerWidth * 0.5 ? 120 : -120);
+      }
+    });
   }, [caretViewportRect, isEnabled, isPaused, isReducedMotion, perchX, perchY, pacingOffset]);
 
   const hasAnnoyance = annoyanceLevel > 0;
@@ -911,7 +913,7 @@ export function useDeskPet({
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setIsReducedMotion(media.matches);
+    queueMicrotask(() => setIsReducedMotion(media.matches));
 
     const handler = (e: MediaQueryListEvent) => {
       setIsReducedMotion(e.matches);
@@ -1118,14 +1120,16 @@ export function useDeskPet({
       }
       clearStateTimer();
       audioEngineRef.current?.playKeyClick();
-      setState(cur => {
-        if (cur === 'sleep' || cur === 'loaf') {
-          return 'waking-stretch';
-        }
-        if (cur === 'idle' || cur === 'walk' || cur === 'yoga-stretch' || cur === 'face-wash' || cur === 'tail-flick') {
-          return 'typing-paws';
-        }
-        return cur;
+      queueMicrotask(() => {
+        setState(cur => {
+          if (cur === 'sleep' || cur === 'loaf') {
+            return 'waking-stretch';
+          }
+          if (cur === 'idle' || cur === 'walk' || cur === 'yoga-stretch' || cur === 'face-wash' || cur === 'tail-flick') {
+            return 'typing-paws';
+          }
+          return cur;
+        });
       });
 
       if (typingSettleTimerRef.current) {
@@ -1150,7 +1154,7 @@ export function useDeskPet({
 
     if (compileStatus === 'compiling') {
       clearStateTimer();
-      setState('compiling-scholar');
+      queueMicrotask(() => setState('compiling-scholar'));
       resetInactivityTimer(true);
       return;
     }
@@ -1162,28 +1166,30 @@ export function useDeskPet({
       hadPreviousCompileErrorRef.current = false;
       consecutiveErrorsRef.current = 0;
 
-      if (recoveredFromError) {
-        setState('qed-celebration');
-        audioEngineRef.current?.playSuccessChime();
-        addScholarXp(35);
-        stateTimerRef.current = setTimeout(() => {
-          setState('idle');
-        }, 3600);
-      } else if (warningCount > 0) {
-        setState('compile-warning');
-        audioEngineRef.current?.playWarningChime();
-        addScholarXp(10);
-        stateTimerRef.current = setTimeout(() => {
-          setState('idle');
-        }, 3000);
-      } else {
-        setState('compile-success');
-        audioEngineRef.current?.playSuccessChime();
-        addScholarXp(25);
-        stateTimerRef.current = setTimeout(() => {
-          setState('idle');
-        }, 3500);
-      }
+      queueMicrotask(() => {
+        if (recoveredFromError) {
+          setState('qed-celebration');
+          audioEngineRef.current?.playSuccessChime();
+          addScholarXp(35);
+          stateTimerRef.current = setTimeout(() => {
+            setState('idle');
+          }, 3600);
+        } else if (warningCount > 0) {
+          setState('compile-warning');
+          audioEngineRef.current?.playWarningChime();
+          addScholarXp(10);
+          stateTimerRef.current = setTimeout(() => {
+            setState('idle');
+          }, 3000);
+        } else {
+          setState('compile-success');
+          audioEngineRef.current?.playSuccessChime();
+          addScholarXp(25);
+          stateTimerRef.current = setTimeout(() => {
+            setState('idle');
+          }, 3500);
+        }
+      });
       return;
     }
 
@@ -1193,21 +1199,23 @@ export function useDeskPet({
       hadPreviousCompileErrorRef.current = true;
       consecutiveErrorsRef.current = (consecutiveErrorsRef.current || 0) + 1;
 
-      if (consecutiveErrorsRef.current >= 2) {
-        setAnnoyanceReason('compile_frustration');
-        setAnnoyanceLevel(prev => Math.min(100, prev + 35));
-        setState('facepalm-paw');
-        audioEngineRef.current?.playAlertBoop();
-        stateTimerRef.current = setTimeout(() => {
-          setState('idle');
-        }, 3200);
-      } else {
-        setState('compile-fail');
-        audioEngineRef.current?.playAlertBoop();
-        stateTimerRef.current = setTimeout(() => {
-          setState('idle');
-        }, 4500);
-      }
+      queueMicrotask(() => {
+        if (consecutiveErrorsRef.current >= 2) {
+          setAnnoyanceReason('compile_frustration');
+          setAnnoyanceLevel(prev => Math.min(100, prev + 35));
+          setState('facepalm-paw');
+          audioEngineRef.current?.playAlertBoop();
+          stateTimerRef.current = setTimeout(() => {
+            setState('idle');
+          }, 3200);
+        } else {
+          setState('compile-fail');
+          audioEngineRef.current?.playAlertBoop();
+          stateTimerRef.current = setTimeout(() => {
+            setState('idle');
+          }, 4500);
+        }
+      });
       return;
     }
   }, [compileStatus, lastCompiledAt, warningCount, isEnabled, isPaused, clearStateTimer, resetInactivityTimer, addScholarXp]);
@@ -1775,12 +1783,14 @@ export function useDeskPet({
       if (typingSettleTimerRef.current) clearTimeout(typingSettleTimerRef.current);
       if (dreamIntervalRef.current) clearInterval(dreamIntervalRef.current);
       if (pounceTimeoutRef.current) clearTimeout(pounceTimeoutRef.current);
-      setState('idle');
-      setPacingOffset(0);
-      setDodgeOffsetX(0);
-      setIsDragging(false);
-      setDragTilt(0);
-      setIsLaserActive(false);
+      queueMicrotask(() => {
+        setState('idle');
+        setPacingOffset(0);
+        setDodgeOffsetX(0);
+        setIsDragging(false);
+        setDragTilt(0);
+        setIsLaserActive(false);
+      });
     } else {
       resetInactivityTimer(true);
     }
@@ -1797,6 +1807,7 @@ export function useDeskPet({
     };
   }, [isEnabled, clearStateTimer, resetInactivityTimer]);
 
+  const typingActiveBool = Boolean(isTypingActive);
   useEffect(() => {
     if (!isEnabled) return;
     const driveTimer = setInterval(() => {
@@ -1805,7 +1816,7 @@ export function useDeskPet({
         stepFelineDrives(prev, {
           dtSec: 2,
           state,
-          isTypingActive: Boolean(isTypingActive),
+          isTypingActive: typingActiveBool,
           cursorContext: cursorContext,
         })
       );
@@ -1821,7 +1832,7 @@ export function useDeskPet({
       clearInterval(driveTimer);
       clearInterval(blinkTimer);
     };
-  }, [isEnabled, state, Boolean(isTypingActive), cursorContext]);
+  }, [isEnabled, state, typingActiveBool, cursorContext]);
 
   useEffect(() => {
     if (!isEnabled || typeof window === "undefined") return;

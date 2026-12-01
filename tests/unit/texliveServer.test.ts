@@ -181,7 +181,6 @@ describe('Stage 4: Hardened TeX Live Package Server (deploy/texlive-server)', ()
 
   it('rejects upstream redirects with 502 Bad Gateway to prevent host hijacking', async () => {
     // Mock https.request to simulate upstream returning a 302 redirect
-    const origRequest = https.request;
     const httpsMock = vi.spyOn(https, 'request').mockImplementation((url: any, opts: any, cb: any) => {
       const callback = typeof opts === 'function' ? opts : cb;
       const { PassThrough } = require('node:stream');

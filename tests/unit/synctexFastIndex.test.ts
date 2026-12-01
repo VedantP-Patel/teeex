@@ -36,7 +36,7 @@ describe('SyncTeX Fast Indexing & Binary Search', () => {
   });
 
   describe('forwardSync with lineIndex', () => {
-    const mockBox = (tag: number, line: number, page: number): SyncTexBox => ({
+    const mockBox = (tag: number, line: number, _page: number): SyncTexBox => ({
       kind: 'hbox',
       tag,
       line,

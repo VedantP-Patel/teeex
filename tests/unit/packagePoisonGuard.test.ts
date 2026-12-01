@@ -82,7 +82,7 @@ describe('Stage 3: Package Poison Guard & In-Flight Coalescing', () => {
       let fetchCallCount = 0;
       const validPackageContent = new TextEncoder().encode('\\ProvidesPackage{concurrentpkg}\n');
 
-      global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      global.fetch = vi.fn().mockImplementation(async (_url: string) => {
         fetchCallCount++;
         // Simulate a slight network delay
         await new Promise((resolve) => setTimeout(resolve, 30));
@@ -113,7 +113,7 @@ describe('Stage 3: Package Poison Guard & In-Flight Coalescing', () => {
       const packages = Array.from({ length: 300 }, (_, i) => `pkg${i}`);
       const doc = `\\usepackage{${packages.join(',')}}`;
 
-      global.fetch = vi.fn().mockImplementation(async (url: string) => {
+      global.fetch = vi.fn().mockImplementation(async (_url: string) => {
         return new Response(new TextEncoder().encode('\\ProvidesPackage{stub}\n'), {
           status: 200,
           headers: { 'content-type': 'text/plain' },

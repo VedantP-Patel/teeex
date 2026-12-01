@@ -18,6 +18,7 @@ export function pdfFileName(title: string): string {
   const base = title
     .normalize('NFKD')
     // Strip characters that are invalid in file names on any common platform.
+    // oxlint-disable-next-line eslint/no-control-regex
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '')
     .replace(/\s+/g, '_')
     .replace(/_{2,}/g, '_')

@@ -33,7 +33,7 @@
  */
 
 import type { UserProfile } from '../types/latex';
-import { getSupabaseClient, isSupabaseConnected } from './supabaseClient';
+import { ensureSupabaseReady, getSupabaseClient, isSupabaseConnected } from './supabaseClient';
 import { sha256Sync } from './shareSecurityService';
 
 const AUTH_STORAGE_KEY = 'teeex_auth_user';
@@ -271,6 +271,7 @@ export async function loginWithEmail(
   pass: string,
   rememberMe: boolean,
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+  await ensureSupabaseReady();
   const supabase = getSupabaseClient();
   if (!supabase) {
     return {
@@ -317,6 +318,7 @@ export async function signUpWithEmail(
   fullName: string,
   _rememberMe: boolean,
 ): Promise<{ success: boolean; user?: UserProfile; error?: string }> {
+  await ensureSupabaseReady();
   const supabase = getSupabaseClient();
   if (!supabase) {
     return {
@@ -411,6 +413,7 @@ export async function verifyActiveSupabaseSession(): Promise<UserProfile | null>
     return stored.user;
   }
 
+  await ensureSupabaseReady();
   const supabase = getSupabaseClient();
   if (!supabase) return stored.user;
 

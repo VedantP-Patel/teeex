@@ -58,9 +58,12 @@ Each check states the command and the **only** acceptable result.
 curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/projects?select=id" -H "apikey: $SB_ANON"
 curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/checkpoints?select=id" -H "apikey: $SB_ANON"
 curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/profiles?select=email" -H "apikey: $SB_ANON"
+curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/project_crdt_states?select=project_id" -H "apikey: $SB_ANON"
+curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/project_branches?select=id" -H "apikey: $SB_ANON"
+curl -s -o /dev/null -w '%{http_code}\n' "$SB_URL/rest/v1/project_audit_logs?select=id" -H "apikey: $SB_ANON"
 ```
 
-**Required:** `401` for all three. Before the migration these returned `200` with every row.
+**Required:** `401` for all six tables. Before `0001`–`0006` these returned `200`.
 
 ### 2. B cannot read A's project
 
@@ -158,6 +161,40 @@ trigger silently pins it. Verify by re-reading the row.
 
 Sign in through the UI as A: projects load, an edit syncs, a checkpoint saves and restores, and the
 browser console shows no `42501` or `PGRST` errors. Sign in as B and confirm A's documents are absent.
+
+### 10. Share capability RPCs enforce read vs. edit roles
+
+```bash
+# View token can read project metadata/files via RPC, without exposing edit_token_hash
+curl -s -X POST "$SB_URL/rest/v1/rpc/get_shared_project_by_token" \
+  -H "apikey: $SB_ANON" -H 'Content-Type: application/json' \
+  -d "{\"p_project_id\":\"$A_PROJECT_ID\",\"p_token\":\"$VIEW_TOKEN\"}"
+
+# View token MUST be rejected if attempting to mutate the project
+curl -s -X POST "$SB_URL/rest/v1/rpc/update_shared_project_by_token" \
+  -H "apikey: $SB_ANON" -H 'Content-Type: application/json' \
+  -d "{\"p_project_id\":\"$A_PROJECT_ID\",\"p_token\":\"$VIEW_TOKEN\",\"p_title\":\"pwned\",\"p_files\":[],\"p_folders\":[],\"p_tags\":[]}"
+```
+
+**Required:** `get_shared_project_by_token` returns `role: "viewer"` and omits `edit_token_hash`, `view_token_hash`, `members`, and `owner_email`; `update_shared_project_by_token` raises `not authorised`.
+
+## Policy, Admin & Test-Data Cleanup Audit
+
+If applying `0006_legacy_cleanup_and_hardening.sql` onto an existing database without running `supabase/scripts/full_clean_reset.sql`, audit active policies and legacy profiles in the Supabase SQL Editor:
+
+```sql
+-- Confirm zero permissive `using (true)` policies remain
+select schemaname, tablename, policyname, cmd, roles, qual, with_check
+from pg_policies
+where schemaname = 'public'
+order by tablename, policyname;
+
+-- Audit any pre-0001 approved/admin profiles created before handle_new_user() was hardened
+select id, email, is_approved, is_admin, created_at
+from public.profiles
+where is_admin = true or is_approved = true
+order by created_at asc;
+```
 
 ## Orphaned rows
 

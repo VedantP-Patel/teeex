@@ -89,6 +89,29 @@ export function writeEmergencyDraft(
   }
 }
 
+function evaluateEmergencyDraft(
+  projectId: string,
+  activeProject: Project | undefined
+): { recoverable: boolean; draft: RecoveredDraftInfo | null; obsolete: boolean } {
+  const draft = readEmergencyDraft(projectId);
+  if (!draft) {
+    return { recoverable: false, draft: null, obsolete: false };
+  }
+  const rawTime = activeProject?.updatedAt ? new Date(activeProject.updatedAt).getTime() : 0;
+  const projUpdatedAt = Number.isFinite(rawTime) ? rawTime : 0;
+  const contentDiffers = Boolean(
+    activeProject &&
+      draft.files?.some(df => {
+        const pf = activeProject.files?.find(f => f.id === df.id);
+        return !pf || pf.content !== df.content;
+      })
+  );
+  if (draft.timestamp > projUpdatedAt + 1500 || contentDiffers) {
+    return { recoverable: true, draft, obsolete: false };
+  }
+  return { recoverable: false, draft: null, obsolete: true };
+}
+
 export function useAutosaveRecovery({
   activeProject,
   files,
@@ -97,6 +120,8 @@ export function useAutosaveRecovery({
   onApplyRecoveredDraft,
   debounceMs = 1500,
 }: UseAutosaveRecoveryOptions): AutosaveRecoveryResult {
+  const activeProjectId = activeProject?.id || 'default';
+  const [initialRecovery] = useState(() => evaluateEmergencyDraft(activeProjectId, activeProject));
   const [isDirty, setIsDirty] = useState(false);
   const [lastSaved, setLastSaved] = useState<Date | null>(() => {
     if (activeProject?.updatedAt) {
@@ -105,11 +130,14 @@ export function useAutosaveRecovery({
     }
     return new Date();
   });
-  const [hasRecoverableCrash, setHasRecoverableCrash] = useState(false);
-  const [recoveredDraftInfo, setRecoveredDraftInfo] = useState<RecoveredDraftInfo | null>(null);
+  const [hasRecoverableCrash, setHasRecoverableCrash] = useState(initialRecovery.recoverable);
+  const [recoveredDraftInfo, setRecoveredDraftInfo] = useState<RecoveredDraftInfo | null>(
+    initialRecovery.draft
+  );
 
-  const activeProjectId = activeProject?.id || 'default';
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialProjectKeyRef = useRef(`${activeProjectId}::${activeProject?.updatedAt ?? ''}`);
+  const clearedInitialObsoleteRef = useRef(false);
 
   // Latest references for synchronous unload flushing
   const stateRef = useRef({
@@ -130,30 +158,39 @@ export function useAutosaveRecovery({
     };
   }, [activeProjectId, files, folders, projectTitle, isDirty]);
 
-  // Check for crash recovery draft when active project changes or mounts
+  // Check for crash recovery draft when active project changes after initial mount
   useEffect(() => {
     if (!activeProjectId) return;
-    const draft = readEmergencyDraft(activeProjectId);
-    if (draft) {
-      const rawTime = activeProject?.updatedAt ? new Date(activeProject.updatedAt).getTime() : 0;
-      const projUpdatedAt = Number.isFinite(rawTime) ? rawTime : 0;
-      const contentDiffers = activeProject && draft.files?.some(df => {
-        const pf = activeProject.files?.find(f => f.id === df.id);
-        return !pf || pf.content !== df.content;
-      });
-      // If emergency draft is newer or content is distinct from loaded project, present recovery banner
-      if (draft.timestamp > projUpdatedAt + 1500 || contentDiffers) {
-        setHasRecoverableCrash(true);
-        setRecoveredDraftInfo(draft);
-      } else {
-        // Obsolete draft from previously cleanly saved session
+    const currentKey = `${activeProjectId}::${activeProject?.updatedAt ?? ''}`;
+    if (currentKey === initialProjectKeyRef.current) {
+      if (initialRecovery.obsolete && !clearedInitialObsoleteRef.current) {
+        clearedInitialObsoleteRef.current = true;
         clearEmergencyDraft(activeProjectId);
       }
-    } else {
-      setHasRecoverableCrash(false);
-      setRecoveredDraftInfo(null);
+      return;
     }
-  }, [activeProjectId, activeProject?.updatedAt, activeProject]);
+    initialProjectKeyRef.current = currentKey;
+
+    let active = true;
+    const evaluated = evaluateEmergencyDraft(activeProjectId, activeProject);
+    queueMicrotask(() => {
+      if (!active) return;
+      if (evaluated.recoverable && evaluated.draft) {
+        setHasRecoverableCrash(true);
+        setRecoveredDraftInfo(evaluated.draft);
+      } else {
+        if (evaluated.obsolete) {
+          // Obsolete draft from previously cleanly saved session
+          clearEmergencyDraft(activeProjectId);
+        }
+        setHasRecoverableCrash(false);
+        setRecoveredDraftInfo(null);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [activeProjectId, activeProject, initialRecovery.obsolete]);
 
   const saveNow = useCallback(async (customFiles?: ProjectFile[]) => {
     const current = stateRef.current;

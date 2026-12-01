@@ -731,7 +731,11 @@ export const Sidebar: React.FC<Props> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onOpenImageUpload ? onOpenImageUpload() : imageInputRef.current?.click();
+                                  if (onOpenImageUpload) {
+                                    onOpenImageUpload();
+                                  } else {
+                                    imageInputRef.current?.click();
+                                  }
                                 }}
                                 style={{
                                   fontSize: 9.5,

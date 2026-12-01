@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  BUNDLED_PACKAGES,
   BUNDLED_PACKAGE_NAMES,
   preloadDocumentPackages,
 } from '../../src/services/bundledPackages';

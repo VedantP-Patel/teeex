@@ -22,6 +22,7 @@ import {
 } from '../services/projectsService';
 import { saveProjectOffline } from '../services/offlineStorageService';
 import { STARTER_TEMPLATES } from '../services/templates';
+import { texEngine } from '../services/latexCompiler';
 import { useAutosaveRecovery, clearEmergencyDraft } from './useAutosaveRecovery';
 
 interface UseProjectLifecycleOptions {
@@ -96,7 +97,7 @@ export function useProjectLifecycle({
         }
       }
     }).catch(() => {});
-  }, [currentUser]);
+  }, [currentUser, providerRef]);
 
   const activeProject = useMemo(() => {
     return projects.find(p => p.id === activeProjectId) || projects[0];
@@ -249,7 +250,7 @@ export function useProjectLifecycle({
     } else {
       setTimeout(() => triggerCompile(), 60);
     }
-  }, [flushCurrentProjectSave, triggerCompile]);
+  }, [flushCurrentProjectSave, triggerCompile, providerRef]);
 
   const handleCreateProject = useCallback((title: string, templateId?: string) => {
     flushCurrentProjectSave();
@@ -326,12 +327,14 @@ export function useProjectLifecycle({
 
   const handleSelectTemplate = useCallback((template: Template) => {
     const firstId = template.files[0]?.id || 'main.tex';
+    const activeId = projectStore.getState().activeProjectId;
     setProjectState({
       files: template.files,
       activeFileId: firstId,
       openFileIds: [firstId],
       projectTitle: template.name,
     });
+    texEngine.invalidateProjectAux(activeId);
     if (providerRef?.current) {
       const doc = providerRef.current.getDoc();
       doc.transact(() => {

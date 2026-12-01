@@ -46,11 +46,12 @@ export function usePetSpatialNavigation(isEnabled: boolean) {
 
     useEffect(() => {
         if (!isEnabled) return;
-        scanLandmarks();
+        const rafId = requestAnimationFrame(() => scanLandmarks());
         const observer = new ResizeObserver(() => scanLandmarks());
         observer.observe(document.body);
         window.addEventListener('resize', scanLandmarks, { passive: true });
         return () => {
+            cancelAnimationFrame(rafId);
             observer.disconnect();
             window.removeEventListener('resize', scanLandmarks);
         };

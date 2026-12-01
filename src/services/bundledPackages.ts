@@ -583,7 +583,7 @@ function extractRequirements(text: string): Array<{ name: string; format: number
 
   // Plain TeX unbraced \input declarations (e.g. `\input xkeyval \fi` or `\input xkvutils`)
   for (const m of text.matchAll(
-    /\\input\s+([a-zA-Z0-9_\-\.]+)(?:\s|\\|$)/g,
+    /\\input\s+([a-zA-Z0-9_\-.]+)(?:\s|\\|$)/g,
   )) {
     add(m[1], '.tex');
   }

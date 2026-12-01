@@ -491,9 +491,10 @@ export function useFileOperations({
     setFiles(cloned);
     syncFilesToYjs(cloned);
     updateProject(s.activeProjectId, { files: cloned });
+    texEngine.invalidateProjectAux(s.activeProjectId);
     setTimeout(() => triggerCompile(), 50);
     onToast(`Restored to "${cp.name}"`);
-  }, [currentUser?.fullName, triggerCompile, onToast]);
+  }, [currentUser?.fullName, triggerCompile, onToast, syncFilesToYjs]);
 
   const handleRestoreSingleFile = useCallback((file: ProjectFile) => {
     const s = projectStore.getState();
@@ -501,9 +502,10 @@ export function useFileOperations({
     setFiles(updated);
     syncFilesToYjs(updated);
     updateProject(s.activeProjectId, { files: updated });
+    texEngine.invalidateProjectAux(s.activeProjectId);
     setTimeout(() => triggerCompile(), 50);
     onToast(`Restored ${file.name}`);
-  }, [triggerCompile, onToast]);
+  }, [triggerCompile, onToast, syncFilesToYjs]);
 
   return {
     files,

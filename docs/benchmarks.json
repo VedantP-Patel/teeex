@@ -1,42 +1,42 @@
 {
   "machine": "local dev (see host); single Chromium worker",
   "note": "Small-sample baseline. p95 over few samples is indicative only.",
-  "capturedAt": "2026-11-14T07:37:58.731Z",
-  "coldStartToFirstPaintMs": 17853,
+  "capturedAt": "2026-12-01T08:26:27.265Z",
+  "coldStartToFirstPaintMs": 35072,
   "compileLatencyMs": {
     "small": {
       "samples": 4,
-      "median": 189,
-      "p95": 237,
+      "median": 181,
+      "p95": 231,
       "min": 143,
-      "max": 242
+      "max": 234
     },
     "medium": {
       "samples": 4,
-      "median": 215,
-      "p95": 241,
-      "min": 145,
-      "max": 245
+      "median": 205,
+      "p95": 215,
+      "min": 147,
+      "max": 216
     },
     "large": {
       "samples": 4,
-      "median": 241,
-      "p95": 274,
-      "min": 187,
-      "max": 280
+      "median": 229,
+      "p95": 271,
+      "min": 194,
+      "max": 278
     }
   },
   "outlineLatencyMs": {
     "samples": 5,
-    "median": 378,
-    "p95": 411,
-    "min": 367,
-    "max": 412
+    "median": 354,
+    "p95": 365,
+    "min": 290,
+    "max": 366
   },
   "heap": {
     "available": true,
-    "beforeMB": 123,
-    "afterMB": 123,
+    "beforeMB": 97,
+    "afterMB": 97,
     "deltaMB": 0,
     "compiles": 6,
     "note": "performance.memory is coarse and GC-dependent; a large positive delta is a leak signal, not proof."

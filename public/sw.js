@@ -10,7 +10,7 @@
  *   Guarded against HTML response poisoning; capped at 300 entries with LRU eviction.
  */
 
-const CACHE_STATIC = 'teeex-static-v8-20261114';
+const CACHE_STATIC = 'teeex-static-v10-20261201';
 const CACHE_ENGINE = 'teeex-engine-v1.4.2';
 const CACHE_PACKAGES = 'teeex-packages-v1';
 const MAX_PACKAGE_ENTRIES = 300;
@@ -58,10 +58,12 @@ self.addEventListener('activate', (event) => {
       if (self.registration?.navigationPreload) {
         await self.registration.navigationPreload.enable().catch(() => { });
       }
-      // Evict stale pipeline JS script from CACHE_ENGINE so fresh patched file is used
+      // Evict stale pipeline, engine & worker scripts from CACHE_ENGINE so fresh patched files are used
       try {
         const engineCache = await caches.open(CACHE_ENGINE);
+        await engineCache.delete('/core/busytex/busytex.js');
         await engineCache.delete('/core/busytex/busytex_pipeline.js');
+        await engineCache.delete('/core/busytex/busytex_worker.js');
       } catch { }
       await self.clients.claim();
     })()
@@ -83,8 +85,12 @@ self.addEventListener('message', async (event) => {
   if (event.data?.type === 'GET_ENGINE_STATUS') {
     try {
       const cache = await caches.open(CACHE_ENGINE);
-      const wasm = await cache.match('/core/busytex/busytex.wasm');
-      const dataInCache = await cache.match('/core/busytex/texlive-basic.data');
+      const wasm =
+        (await cache.match('/core/busytex/busytex.wasm')) ||
+        (await cache.match('/core/busytex/chunks/busytex.wasm.part-00'));
+      const dataInCache =
+        (await cache.match('/core/busytex/texlive-basic.data')) ||
+        (await cache.match('/core/busytex/chunks/texlive-basic.data.part-00'));
       const hasData = Boolean(dataInCache) || (await hasEmPreloadData());
       event.ports?.[0]?.postMessage({
         isCached: Boolean(wasm && hasData),
@@ -144,7 +150,7 @@ self.addEventListener('fetch', (event) => {
             cache.put(request, networkRes.clone()).catch(() => { });
             return networkRes;
           }
-        } catch (_err) {
+        } catch {
           // Offline or network timeout — fall back to cache below
         }
 
@@ -192,8 +198,24 @@ self.addEventListener('fetch', (event) => {
         if (isDataPkg) {
           try {
             return await fetch(request);
-          } catch (_err) {
+          } catch {
             return new Response('Offline: Engine package unavailable', { status: 503 });
+          }
+        }
+
+        // Fast-path 2b: Cache static engine chunks directly in CACHE_ENGINE
+        if (url.pathname.startsWith('/core/busytex/chunks/')) {
+          const chunkCached = await cache.match(request);
+          if (chunkCached) return chunkCached;
+          try {
+            const res = await fetch(request);
+            const ct = res.headers.get('content-type') || '';
+            if (res.ok && !ct.includes('text/html')) {
+              cache.put(request, res.clone()).catch(() => { });
+            }
+            return res;
+          } catch {
+            return new Response('Offline: Engine chunk unavailable', { status: 503 });
           }
         }
 
@@ -221,7 +243,7 @@ self.addEventListener('fetch', (event) => {
             } catch { }
           }
           return res;
-        } catch (_err) {
+        } catch {
           return new Response('Offline: Engine asset unavailable', { status: 503 });
         }
       })()
@@ -248,7 +270,7 @@ self.addEventListener('fetch', (event) => {
             cache.put(request, res.clone()).then(() => trimCache(cache, MAX_PACKAGE_ENTRIES)).catch(() => { });
           }
           return res;
-        } catch (_err) {
+        } catch {
           return new Response('Offline: Package unavailable', { status: 503 });
         }
       })()
@@ -275,7 +297,7 @@ self.addEventListener('fetch', (event) => {
             cache.put(request, res.clone()).catch(() => { });
           }
           return res;
-        } catch (_err) {
+        } catch {
           return new Response('Offline asset unavailable', { status: 503 });
         }
       })()

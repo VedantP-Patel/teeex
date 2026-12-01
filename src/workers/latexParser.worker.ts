@@ -55,7 +55,7 @@ self.onmessage = (event: MessageEvent<ParseWorkerRequest | SyncFilesWorkerReques
 
   const t0 = performance.now();
   const isTex = activeFileName.endsWith('.tex');
-  const diagnostics = isTex ? diagnoseLatex(content) : [];
+  const diagnostics = isTex ? diagnoseLatex(content, cachedFiles) : [];
   const parsedDoc = parseLatexDocument(content, cachedFiles);
   const labels = extractLatexLabels(cachedFiles);
   const elapsed = performance.now() - t0;

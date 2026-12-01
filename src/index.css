@@ -3744,6 +3744,68 @@ p.latex-force-indent {
   }
 }
 
+.mobile-pane-switcher {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .app-navbar {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    gap: 8px;
+  }
+  .app-navbar::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-project-input {
+    width: 100px !important;
+  }
+  .nav-shortcut-kbd {
+    display: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .nav-role-pill {
+    display: none !important;
+  }
+  .mobile-pane-switcher {
+    display: flex;
+    gap: 6px;
+    padding: 6px 10px;
+    background-color: var(--bg-surface-0);
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+  .mobile-pane-tab {
+    flex: 1;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle);
+    background-color: var(--bg-surface-1);
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mobile-pane-tab.is-active {
+    background-color: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #38bdf8;
+  }
+  .panel-resizer {
+    display: none !important;
+  }
+  .mobile-pane-visible {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+  .mobile-pane-hidden {
+    display: none !important;
+  }
+}
+
 /* ==========================================================================
    Stage 20: Git Source Control, Commit Graph & High-Contrast Diff Styling
    ========================================================================== */

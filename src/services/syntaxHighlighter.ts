@@ -182,7 +182,7 @@ export function highlightLatexCode(
   const colors = getThemeColors(theme, isLight);
 
   // Regex tokenizer matching comments, math blocks, commands, delimiters, numbers, and symbols
-  const tokenRegex = /(%[^\n]*)|(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$[^$\n]+\$|\\\(.*?\\\))|(\\[a-zA-Z@]+)|([{}])|([\[\]\(\)])|(\b\d+(?:\.\d+)?(?:pt|mm|cm|in|em|ex|%|s|ms|k|M|G)?\b)|(&|\\\\)/g;
+  const tokenRegex = /(%[^\n]*)|(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\$[^$\n]+\$|\\\(.*?\\\))|(\\[a-zA-Z@]+)|([{}])|([[\]()])|(\b\d+(?:\.\d+)?(?:pt|mm|cm|in|em|ex|%|s|ms|k|M|G)?\b)|(&|\\\\)/g;
 
   let lastIndex = 0;
   let html = '';

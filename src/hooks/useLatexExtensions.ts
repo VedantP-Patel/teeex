@@ -12,7 +12,7 @@ import {
   keymap,
   EditorView,
 } from '@codemirror/view';
-import { foldGutter, foldService, bracketMatching, indentOnInput } from '@codemirror/language';
+import { foldGutter, foldService, bracketMatching, indentOnInput, syntaxTree } from '@codemirror/language';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { searchKeymap, highlightSelectionMatches } from '@codemirror/search';
 import { lintGutter } from '@codemirror/lint';
@@ -29,21 +29,45 @@ export const latexFoldService = foldService.of((state, lineStart) => {
   const line = state.doc.lineAt(lineStart);
   const text = line.text;
   const beginMatch = text.match(/\\begin\{([^}]+)\}/);
-  if (beginMatch) {
-    const env = beginMatch[1];
-    const endTag = `\\end{${env}}`;
-    let depth = 1;
-    for (let i = line.number + 1; i <= state.doc.lines; i++) {
-      const nextLine = state.doc.line(i);
-      if (nextLine.text.includes(`\\begin{${env}}`)) depth++;
-      if (nextLine.text.includes(endTag)) {
-        depth--;
-        if (depth === 0) {
-          const from = line.from + text.indexOf(beginMatch[0]) + beginMatch[0].length;
-          const to = nextLine.from + nextLine.text.indexOf(endTag);
-          if (to > from) {
-            return { from, to };
-          }
+  if (!beginMatch) return null;
+
+  // Fast path: query already-parsed @lezer syntax tree when available
+  const tree = syntaxTree(state);
+  const matchOffset = line.from + text.indexOf(beginMatch[0]);
+  let node = tree.resolveInner(matchOffset + 1, 1);
+  while (node && node.parent) {
+    if (
+      node.type.name === 'Environment' &&
+      node.from <= matchOffset &&
+      node.to > line.to
+    ) {
+      const from = matchOffset + beginMatch[0].length;
+      const endTag = `\\end{${beginMatch[1]}}`;
+      const tailSlice = state.doc.sliceString(Math.max(from, node.to - endTag.length - 4), node.to);
+      const endOffset = tailSlice.lastIndexOf(endTag);
+      if (endOffset !== -1) {
+        const to = Math.max(from, node.to - endTag.length - 4) + endOffset;
+        if (to > from) return { from, to };
+      }
+      break;
+    }
+    node = node.parent;
+  }
+
+  // Fallback for ranges beyond Lezer's current parse horizon
+  const env = beginMatch[1];
+  const endTag = `\\end{${env}}`;
+  let depth = 1;
+  for (let i = line.number + 1; i <= state.doc.lines; i++) {
+    const nextLine = state.doc.line(i);
+    if (nextLine.text.includes(`\\begin{${env}}`)) depth++;
+    if (nextLine.text.includes(endTag)) {
+      depth--;
+      if (depth === 0) {
+        const from = matchOffset + beginMatch[0].length;
+        const to = nextLine.from + nextLine.text.indexOf(endTag);
+        if (to > from) {
+          return { from, to };
         }
       }
     }

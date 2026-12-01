@@ -24,6 +24,7 @@ import {
   syncRoomShareTokensToCloud,
   type RoomShareTokens,
 } from '../../services/shareSecurityService';
+import { isSupabaseConnected } from '../../services/supabaseClient';
 
 interface Props {
   isOpen: boolean;
@@ -68,6 +69,10 @@ export const ShareModal: React.FC<Props> = ({
   }, [isOpen, roomId, currentRole, tokensState]);
 
   if (!isOpen) return null;
+
+  const hasCloudBackend = isSupabaseConnected();
+  const isLocalhostOrigin =
+    typeof window !== 'undefined' && ['localhost', '127.0.0.1'].includes(window.location.hostname);
 
   const activeKey = linkRole === 'editor' ? tokensState.editToken : tokensState.viewToken;
   const currentUrl = tokensState.isRevoked
@@ -178,6 +183,7 @@ export const ShareModal: React.FC<Props> = ({
               <input
                 type="text"
                 readOnly
+                aria-label="Shareable room URL"
                 value={currentUrl}
                 style={{
                   flex: 1,
@@ -218,6 +224,22 @@ export const ShareModal: React.FC<Props> = ({
               </span>
             </div>
 
+            {isLocalhostOrigin && !tokensState.isRevoked && (
+              <div
+                style={{
+                  fontSize: 10.5,
+                  marginTop: 6,
+                  color: '#f59e0b',
+                  backgroundColor: 'rgba(245, 158, 11, 0.08)',
+                  padding: '5px 9px',
+                  borderRadius: 'var(--radius-xs)',
+                  border: '1px solid rgba(245, 158, 11, 0.2)',
+                }}
+              >
+                Local preview URL detected ({window.location.hostname}). Share links with other devices using your deployed HTTPS URL.
+              </div>
+            )}
+
             {/* Key Rotation & Expiration Controls Strip */}
             <div style={{
               display: 'flex',
@@ -232,6 +254,7 @@ export const ShareModal: React.FC<Props> = ({
                 <Clock size={12} />
                 <span>Link Expiration:</span>
                 <select
+                  aria-label="Link expiration duration"
                   value={expiresInDays === null ? 'never' : expiresInDays}
                   onChange={(e) => {
                     const val = e.target.value;
@@ -320,11 +343,16 @@ export const ShareModal: React.FC<Props> = ({
           {/* Email Invite Box (For Owners & Editors) */}
           {currentRole !== 'viewer' && (
             <form onSubmit={handleSendInvite} style={inviteBoxStyle}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                <UserPlus size={14} color="#38bdf8" />
-                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  Invite Collaborator by Email
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <UserPlus size={14} color="#38bdf8" />
+                  <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Invite Collaborator by Email
+                  </span>
+                </div>
+                {!hasCloudBackend && (
+                  <span style={{ fontSize: 10, color: '#f59e0b' }}>Local-only record (no email delivery)</span>
+                )}
               </div>
 
               <div style={{ display: 'flex', gap: 8 }}>
@@ -333,6 +361,7 @@ export const ShareModal: React.FC<Props> = ({
                   <input
                     type="email"
                     required
+                    aria-label="Collaborator email address"
                     placeholder="colleague@institution.edu"
                     value={inviteEmail}
                     onChange={e => setInviteEmail(e.target.value)}
@@ -341,6 +370,7 @@ export const ShareModal: React.FC<Props> = ({
                 </div>
 
                 <select
+                  aria-label="Collaborator permission role"
                   value={inviteRole}
                   onChange={e => setInviteRole(e.target.value as ProjectRole)}
                   style={roleSelectStyle}
@@ -350,7 +380,7 @@ export const ShareModal: React.FC<Props> = ({
                 </select>
 
                 <button type="submit" className="btn-primary" style={{ fontSize: 12, padding: '6px 12px' }}>
-                  Invite
+                  {hasCloudBackend ? 'Invite' : 'Add Member'}
                 </button>
               </div>
 
@@ -368,9 +398,17 @@ export const ShareModal: React.FC<Props> = ({
               <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
                 PROJECT MEMBERS &amp; ROLES ({projectMembers.length > 0 ? projectMembers.length : peers.length + 1})
               </span>
-              <span className="badge badge-emerald">
-                <span style={{ width: 6, height: 6, borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }} />
-                Live Sync
+              <span className={`badge ${hasCloudBackend ? 'badge-emerald' : 'badge-cyan'}`}>
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    backgroundColor: hasCloudBackend ? '#10b981' : '#38bdf8',
+                    display: 'inline-block',
+                  }}
+                />
+                {hasCloudBackend ? 'Cloud Live Sync' : 'Serverless P2P / Local'}
               </span>
             </div>
 
@@ -409,6 +447,7 @@ export const ShareModal: React.FC<Props> = ({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       {currentRole === 'owner' && m.role !== 'owner' && onUpdateMemberRole ? (
                         <select
+                          aria-label={`Change role for ${displayName}`}
                           value={m.role}
                           onChange={e => onUpdateMemberRole(m.id, e.target.value as ProjectRole)}
                           style={{ ...roleSelectStyle, padding: '3px 6px', fontSize: 11 }}

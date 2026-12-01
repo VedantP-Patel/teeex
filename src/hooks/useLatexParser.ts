@@ -45,7 +45,7 @@ const EMPTY_PARSED_DOC: ParsedDocument = {
 
 function runSynchronousFallback(content: string, files: ProjectFile[], isTex: boolean): LatexParserResult {
   const t0 = performance.now();
-  const diagnostics = isTex ? diagnoseLatex(content) : [];
+  const diagnostics = isTex ? diagnoseLatex(content, files) : [];
   const parsedDoc = parseLatexDocument(content, files);
   const labels = extractLatexLabels(files);
   const elapsed = performance.now() - t0;
@@ -165,7 +165,13 @@ export function useLatexParser({
         const sanitized = sanitizeWorkerFiles(files);
         const nonActiveSig = sanitized
           .filter((f) => f.name !== activeFileName)
-          .map((f) => `${f.id}:${f.name}:${f.content.length}`)
+          .map((f) => {
+            let h = 0x811c9dc5;
+            for (let i = 0; i < f.content.length; i++) {
+              h = Math.imul(h ^ f.content.charCodeAt(i), 0x01000193);
+            }
+            return `${f.id}:${f.name}:${f.content.length}:${(h >>> 0).toString(36)}`;
+          })
           .join('|');
         const needsFullSync = nonActiveSig !== lastSyncedFilesSigRef.current;
         if (needsFullSync) {

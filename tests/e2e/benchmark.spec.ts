@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 
 const DOCS = {
   small: String.raw`\documentclass[10pt]{article}

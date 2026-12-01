@@ -92,11 +92,27 @@ function remoteEndpoint(): string | undefined {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return undefined;
   }
-  const configured = import.meta.env.VITE_TEXLIVE_REMOTE_ENDPOINT;
-  if (configured === 'off') return undefined;
-  if (configured) return configured.replace(/\/+$/, '');
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/api/texlive`;
+  return resolveRemoteTexliveEndpoint(
+    import.meta.env.VITE_TEXLIVE_REMOTE_ENDPOINT,
+    typeof window !== 'undefined' ? window.location?.origin : undefined,
+  );
+}
+
+export function resolveRemoteTexliveEndpoint(
+  configured?: string,
+  origin?: string,
+): string | undefined {
+  const raw = typeof configured === 'string' ? configured.trim() : '';
+  if (raw === 'off') return undefined;
+  // Treat expired Railway trial domains and .env.example placeholders as unset
+  // so builds cleanly use the built-in $0 Cloudflare Pages Edge Proxy (`/api/texlive`).
+  const isRetiredOrPlaceholder =
+    raw.includes('.up.railway.app') || raw.includes('your-texlive-service');
+  if (raw && !isRetiredOrPlaceholder) {
+    return raw.replace(/\/+$/, '');
+  }
+  if (origin) {
+    return `${origin.replace(/\/+$/, '')}/api/texlive`;
   }
   return DEFAULT_REMOTE_ENDPOINT;
 }
@@ -175,6 +191,7 @@ interface QueuedRequest {
 export class TexEngineService {
   private runners = new Map<EngineId, BusyTexRunner>();
   private initPromises = new Map<EngineId, Promise<BusyTexRunner>>();
+  private runnerQueues = new Map<EngineId, Promise<unknown>>();
 
   private status: EngineStatus = { phase: 'idle', progress: 0, engine: 'pdflatex' };
   private listeners = new Set<(status: EngineStatus) => void>();
@@ -237,6 +254,31 @@ export class TexEngineService {
     this.lastPreambleSig.clear();
   }
 
+  invalidateProjectAux(projectId?: string): void {
+    if (!projectId) {
+      this.loadedAuxProjects.clear();
+      this.lastBibSignature.clear();
+      this.lastAuxSignature.clear();
+      this.hasSettledBbl.clear();
+      return;
+    }
+    this.loadedAuxProjects.delete(projectId);
+    this.lastBibSignature.delete(projectId);
+    this.lastAuxSignature.delete(projectId);
+    this.hasSettledBbl.delete(projectId);
+  }
+
+  private withRunnerLock<T>(engine: EngineId, fn: () => Promise<T>): Promise<T> {
+    const prev = this.runnerQueues.get(engine) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    this.runnerQueues.set(engine, next);
+    return next.finally(() => {
+      if (this.runnerQueues.get(engine) === next) {
+        this.runnerQueues.delete(engine);
+      }
+    });
+  }
+
   private async ensureRunner(engine: EngineId): Promise<BusyTexRunner> {
     const existing = this.runners.get(engine);
     if (existing?.isInitialized()) return existing;
@@ -294,7 +336,7 @@ export class TexEngineService {
         const clampedPercent = Math.max(0, Math.min(100, percent));
         const loadedBytes = Math.round((clampedPercent / 100) * ESTIMATED_TOTAL_BYTES);
         const elapsedSec = Math.max(0.1, (Date.now() - downloadStartTime) / 1000);
-        const speedMbps = Number((loadedBytes / elapsedSec / (1024 * 1024)).toFixed(1));
+        const speedMbps = Number(((loadedBytes * 8) / elapsedSec / 1_000_000).toFixed(1));
 
         this.setStatus({
           phase: 'fetching',
@@ -548,7 +590,7 @@ export class TexEngineService {
       const missesSet = this.registeredMissesByEngine.get(engine) ?? new Set<string>();
       const newMisses = missingImgs.filter((k) => !missesSet.has(k));
       if (newMisses.length > 0) {
-        await runner.writeTexliveRemoteMisses(newMisses);
+        await this.withRunnerLock(engine, () => runner.writeTexliveRemoteMisses(newMisses));
         for (const m of newMisses) missesSet.add(m);
         this.registeredMissesByEngine.set(engine, missesSet);
       }
@@ -563,7 +605,9 @@ export class TexEngineService {
       if (this.lastPreambleFastSig.get(engine) !== fastSig) {
         const preambleSig = await sha256Hex(preambleText);
         if (this.lastPreambleSig.get(engine) !== preambleSig) {
-          await this.resolveAndMountPackages(runner, engine, preambleText);
+          await this.withRunnerLock(engine, () =>
+            this.resolveAndMountPackages(runner, engine, preambleText)
+          );
           this.lastPreambleSig.set(engine, preambleSig);
         }
         this.lastPreambleFastSig.set(engine, fastSig);
@@ -677,15 +721,17 @@ export class TexEngineService {
         }
       }
 
-      let result = await tool.compile({
-        input: source,
-        mainTexPath: entry.name,
-        additionalFiles: engineFiles,
-        bibtex: bibtexNeeded,
-        makeindex: input.makeindex ?? needsMakeindex(source),
-        rerun: false,
-        remoteEndpoint: remoteEndpoint(),
-      });
+      let result = await this.withRunnerLock(engine, () =>
+        tool.compile({
+          input: source,
+          mainTexPath: entry.name,
+          additionalFiles: engineFiles,
+          bibtex: bibtexNeeded,
+          makeindex: input.makeindex ?? needsMakeindex(source),
+          rerun: false,
+          remoteEndpoint: remoteEndpoint(),
+        })
+      );
 
       let log = result.log || '';
       let parsed = parseTexLog(log, { root: entry.name });
@@ -701,21 +747,21 @@ export class TexEngineService {
             const syntheticPreamble = candidates
               .map((pkg) => `\\usepackage{${pkg.replace(/\.(?:sty|cls)$/i, '')}}`)
               .join('\n');
-            const newlyMounted = await this.resolveAndMountPackages(
-              runner,
-              engine,
-              syntheticPreamble
+            const newlyMounted = await this.withRunnerLock(engine, () =>
+              this.resolveAndMountPackages(runner, engine, syntheticPreamble)
             );
             if (newlyMounted > 0) {
-              const healed = await tool.compile({
-                input: source,
-                mainTexPath: entry.name,
-                additionalFiles: engineFiles,
-                bibtex: bibtexNeeded,
-                makeindex: input.makeindex ?? needsMakeindex(source),
-                rerun: false,
-                remoteEndpoint: remoteEndpoint(),
-              });
+              const healed = await this.withRunnerLock(engine, () =>
+                tool.compile({
+                  input: source,
+                  mainTexPath: entry.name,
+                  additionalFiles: engineFiles,
+                  bibtex: bibtexNeeded,
+                  makeindex: input.makeindex ?? needsMakeindex(source),
+                  rerun: false,
+                  remoteEndpoint: remoteEndpoint(),
+                })
+              );
               result = healed;
               log = result.log || '';
               parsed = parseTexLog(log, { root: entry.name });
@@ -747,7 +793,9 @@ export class TexEngineService {
 
       if (input.compileMode !== 'publication' && parsed.rerunRequired) {
         try {
-          prefetchedMemfsFiles = await runner.readProjectFiles();
+          prefetchedMemfsFiles = await this.withRunnerLock(engine, () =>
+            runner.readProjectFiles()
+          );
           const auxSig = await extractAuxSignature(prefetchedMemfsFiles);
           const prevAuxSig = this.lastAuxSignature.get(projectKey);
           if (auxSig && prevAuxSig && auxSig === prevAuxSig) {
@@ -766,15 +814,17 @@ export class TexEngineService {
         result.pdf &&
         result.pdf.byteLength > 0
       ) {
-        const followUp = await tool.compile({
-          input: source,
-          mainTexPath: entry.name,
-          additionalFiles: engineFiles,
-          bibtex: false,
-          makeindex: false,
-          rerun: false,
-          remoteEndpoint: remoteEndpoint(),
-        });
+        const followUp = await this.withRunnerLock(engine, () =>
+          tool.compile({
+            input: source,
+            mainTexPath: entry.name,
+            additionalFiles: engineFiles,
+            bibtex: false,
+            makeindex: false,
+            rerun: false,
+            remoteEndpoint: remoteEndpoint(),
+          })
+        );
         passes++;
 
         prefetchedMemfsFiles = null;
@@ -787,16 +837,19 @@ export class TexEngineService {
 
       const pdf = result.pdf && result.pdf.byteLength > 0 ? result.pdf : null;
 
-      // Layer 1 & 5: Persist PDF snapshot and deduplicated auxiliary artifacts
+      // Layer 1 & 5: Persist PDF snapshot and deduplicated auxiliary artifacts.
+      // Read MEMFS inside the runner lock before returning so worker.onmessage is never clobbered
+      // by a subsequent compile; IndexedDB writes stay async outside the lock.
       if (pdf && input.projectId) {
         void saveCompiledPdfSnapshot(input.projectId, pdf, result.synctex).catch(() => { });
 
-        void (async () => {
-          try {
-            const memfsFiles = prefetchedMemfsFiles ?? (await runner.readProjectFiles());
-            const auxSig = await extractAuxSignature(memfsFiles);
-            const prevAuxSig = this.lastAuxSignature.get(projectKey);
-            if (auxSig && auxSig === prevAuxSig) return;
+        try {
+          const memfsFiles =
+            prefetchedMemfsFiles ??
+            (await this.withRunnerLock(engine, () => runner.readProjectFiles()));
+          const auxSig = await extractAuxSignature(memfsFiles);
+          const prevAuxSig = this.lastAuxSignature.get(projectKey);
+          if (!(auxSig && auxSig === prevAuxSig)) {
             if (auxSig) {
               this.lastAuxSignature.set(projectKey, auxSig);
             }
@@ -817,12 +870,12 @@ export class TexEngineService {
               }
             }
             if (auxToSave.length > 0) {
-              await saveAuxiliaryArtifacts(input.projectId!, auxToSave);
+              void saveAuxiliaryArtifacts(input.projectId, auxToSave).catch(() => { });
             }
-          } catch {
-            // Non-fatal
           }
-        })();
+        } catch {
+          // Non-fatal
+        }
       }
 
       this.setStatus({ phase: 'ready', engine });

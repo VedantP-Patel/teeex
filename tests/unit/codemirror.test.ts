@@ -21,7 +21,7 @@ describe('CodeMirror 6 integration', () => {
     document.body.appendChild(parent);
 
     const theme = createEditorTheme('vscode', false);
-    const completionSource = createLatexCompletionSource([], []);
+    createLatexCompletionSource([], []);
 
     const state = EditorState.create({
       doc: '\\documentclass{article}\n\\begin{document}\nHello World\n\\end{document}',

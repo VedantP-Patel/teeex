@@ -184,6 +184,8 @@ export const Navbar: React.FC<Props> = ({
             <FolderKanban size={13} color="#38bdf8" style={{ flexShrink: 0 }} />
             <input
               type="text"
+              className="nav-project-input"
+              aria-label="Project title"
               value={projectTitle}
               readOnly={currentRole === 'viewer'}
               onChange={e => onTitleChange(e.target.value)}
@@ -269,7 +271,10 @@ export const Navbar: React.FC<Props> = ({
         </div>
 
         {/* Compact Role Badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 7px', borderRadius: 9999, backgroundColor: 'var(--bg-surface-1)', border: '1px solid var(--border-subtle)', fontSize: 10.5, whiteSpace: 'nowrap' }}>
+        <div
+          className="nav-role-pill"
+          style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '2px 7px', borderRadius: 9999, backgroundColor: 'var(--bg-surface-1)', border: '1px solid var(--border-subtle)', fontSize: 10.5, whiteSpace: 'nowrap' }}
+        >
           {getRoleIcon(currentRole)}
           <span style={{
             fontWeight: 600,
@@ -297,7 +302,7 @@ export const Navbar: React.FC<Props> = ({
                 <Play size={11} fill="currentColor" />
               )}
               <span>Compile</span>
-              <span style={shortcutKbdStyle}>Ctrl+↵</span>
+              <span className="nav-shortcut-kbd" style={shortcutKbdStyle}>Ctrl+↵</span>
             </button>
 
             {/* Compile Mode Switcher Capsule (⚡ Fast vs 💎 Final) */}

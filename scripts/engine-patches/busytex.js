@@ -7041,51 +7041,72 @@ changes have the same license
           namesToTry = [name + '.tex', name + '.sty', name];
         }
 
-        var endpointsToTry = [endpoint];
-        if (endpoint.indexOf('texlive2026.texlyre.org') === -1) {
+        if (!KPSE_REMOTE.deadEndpoints) KPSE_REMOTE.deadEndpoints = {};
+        var endpointsToTry = [];
+        if (
+          endpoint &&
+          endpoint.indexOf('.up.railway.app') === -1 &&
+          !KPSE_REMOTE.deadEndpoints[endpoint]
+        ) {
+          endpointsToTry.push(endpoint);
+        }
+        if (
+          endpoint.indexOf('texlive2026.texlyre.org') === -1 &&
+          !KPSE_REMOTE.deadEndpoints['https://texlive2026.texlyre.org']
+        ) {
           endpointsToTry.push('https://texlive2026.texlyre.org');
         }
 
         for (var nIdx = 0; nIdx < namesToTry.length; nIdx++) {
           var targetName = namesToTry[nIdx];
+          var targetLower = targetName.toLowerCase();
 
-          // 1. Fast-path: check same-origin /packages/<targetName> for bundled assets (<10ms)
-          try {
-            var localXhr = new XMLHttpRequest();
-            localXhr.open('GET', '/packages/' + encodeURIComponent(targetName), false);
-            localXhr.timeout = 1000;
-            localXhr.responseType = 'arraybuffer';
-            localXhr.send();
-            var localType = localXhr.getResponseHeader('content-type') || '';
-            var localData = null;
-            if (localXhr.status === 200 && !localType.includes('text/html')) {
-              if (localXhr.response instanceof ArrayBuffer && localXhr.response.byteLength > 0) {
-                localData = new Uint8Array(localXhr.response);
-              } else if (typeof localXhr.responseText === 'string' && localXhr.responseText.length > 0) {
-                localData = new TextEncoder().encode(localXhr.responseText);
-              } else if (typeof localXhr.response === 'string' && localXhr.response.length > 0) {
-                localData = new TextEncoder().encode(localXhr.response);
+          // 1. Fast-path: check same-origin /packages/<targetName> for bundled assets (<10ms).
+          //    Skip virtual fonts (.vf) so SPA fallback never returns 200 text/html.
+          if (format !== 33 && !targetLower.endsWith('.vf')) {
+            try {
+              var localXhr = new XMLHttpRequest();
+              localXhr.open('GET', '/packages/' + encodeURIComponent(targetName), false);
+              localXhr.timeout = 1000;
+              localXhr.responseType = 'arraybuffer';
+              localXhr.send();
+              var localType = localXhr.getResponseHeader('content-type') || '';
+              var localData = null;
+              if (localXhr.status === 200 && !localType.includes('text/html')) {
+                if (localXhr.response instanceof ArrayBuffer && localXhr.response.byteLength > 0) {
+                  localData = new Uint8Array(localXhr.response);
+                } else if (typeof localXhr.responseText === 'string' && localXhr.responseText.length > 0) {
+                  localData = new TextEncoder().encode(localXhr.responseText);
+                } else if (typeof localXhr.response === 'string' && localXhr.response.length > 0) {
+                  localData = new TextEncoder().encode(localXhr.response);
+                }
               }
-            }
-            if (localData && localData.byteLength > 0) {
-              var regLocal = KPSE_REMOTE.register(targetName, format, localData);
-              if (targetName !== name) {
-                KPSE_REMOTE.hits[format + '/' + name] = regLocal;
-                delete KPSE_REMOTE.misses[format + '/' + name];
+              if (localData && localData.byteLength > 0) {
+                var regLocal = KPSE_REMOTE.register(targetName, format, localData);
+                if (targetName !== name) {
+                  KPSE_REMOTE.hits[format + '/' + name] = regLocal;
+                  delete KPSE_REMOTE.misses[format + '/' + name];
+                }
+                return regLocal;
               }
-              return regLocal;
-            }
-          } catch (_localErr) {}
+            } catch (_localErr) {}
+          }
 
           // 2. Fetch from remote endpoint with an 8s circuit breaker (never block indefinitely)
           for (var i = 0; i < endpointsToTry.length; i++) {
             var ep = endpointsToTry[i];
+            if (KPSE_REMOTE.deadEndpoints[ep]) continue;
             var url = ep + (ep.endsWith('/') ? '' : '/') + format + '/' + encodeURIComponent(targetName);
             var xhr = new XMLHttpRequest();
             xhr.open('GET', url, false);
             xhr.timeout = 8000;
             xhr.responseType = 'arraybuffer';
             try { xhr.send(); } catch (e) {
+              KPSE_REMOTE.deadEndpoints[ep] = 1;
+              continue;
+            }
+            if (xhr.status === 0 || xhr.status >= 500) {
+              KPSE_REMOTE.deadEndpoints[ep] = 1;
               continue;
             }
             var remoteType = xhr.getResponseHeader('content-type') || '';
@@ -7192,19 +7213,10 @@ changes have the same license
     };
 
     function _kpse_remote_fetch_js(namePtr, format) {
-      var __fontDebugName = UTF8ToString(namePtr);
-      if (/^ptm|^utm/i.test(__fontDebugName)) {
-        console.warn("[FONT-DEBUG] lookup", {
-          name: __fontDebugName,
-          format: format,
-          endpoint: Module.ENV["TEXLIVE_REMOTE_ENDPOINT"]
-        });
-      }
       var name = UTF8ToString(namePtr);
       if (!name || name.indexOf('/') !== -1 || name.length > 255) return 0;
       var hit = KPSE_REMOTE.lookup(name, format);
       if (hit) {
-        console.warn("[FONT-DEBUG] cache hit", { name: name, format: format, path: hit });
         return stringToNewUTF8(hit);
       }
       if (KPSE_REMOTE.isMiss(name, format)) {
@@ -7222,60 +7234,13 @@ changes have the same license
             return stringToNewUTF8(candFetched);
           }
         }
-        console.warn("[FONT-DEBUG] cached miss", { name: name, format: format });
         return 0;
       }
-      console.warn("[FONT-DEBUG] cache miss; attempting remote fetch", {
-        name: name,
-        format: format,
-        endpoint: Module.ENV && Module.ENV["TEXLIVE_REMOTE_ENDPOINT"]
-      });
       var fetched = KPSE_REMOTE.fetch(name, format);
-      if (/^ptm|^utm/i.test(name)) {
-        console.warn("[FONT-DEBUG] fetch result", {
-          name: name,
-          format: format,
-          result: fetched,
-          cached: KPSE_REMOTE.lookup(name, format)
-        });
-      }
       if (!fetched && format === 51 && name.indexOf('.') !== -1) {
         var moduleName = name.split('.').pop();
         hit = KPSE_REMOTE.lookup(moduleName, format);
         if (hit) {
-          try {
-            const stat = FS.stat(hit);
-            const bytes = FS.readFile(hit);
-
-            console.warn("[FONT-DEBUG] cached TFM file", {
-              name,
-              format,
-              path: hit,
-              size: stat.size,
-              bytesRead: bytes.length,
-              first8Bytes: Array.from(bytes.slice(0, 8))
-                .map(x => x.toString(16).padStart(2, "0"))
-                .join(" "),
-              validHeader:
-                bytes.length >= 8 &&
-                bytes[0] === 0x02 &&
-                bytes[1] === 0x13 &&
-                bytes[2] === 0x00 &&
-                bytes[3] === 0x12 &&
-                bytes[4] === 0x00 &&
-                bytes[5] === 0x00 &&
-                bytes[6] === 0x00 &&
-                bytes[7] === 0xaa
-            });
-          } catch (error) {
-            console.error("[FONT-DEBUG] cached TFM read failed", {
-              name,
-              format,
-              path: hit,
-              error
-            });
-          }
-
           return stringToNewUTF8(hit);
         }
         if (!KPSE_REMOTE.isMiss(moduleName, format))

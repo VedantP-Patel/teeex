@@ -94,7 +94,10 @@ export const VersionHistoryModal: React.FC<Props> = ({
 
   // Branch management
   const effectiveActiveBranch = activeBranch || getActiveBranch(activeProjectId) || 'main';
-  const safeBranches = branches || getProjectBranches(activeProjectId) || ['main'];
+  const safeBranches = useMemo(
+    () => branches || getProjectBranches(activeProjectId) || ['main'],
+    [branches, activeProjectId],
+  );
   const [isBranchPopoverOpen, setIsBranchPopoverOpen] = useState(false);
   const [branchSearchQuery, setBranchSearchQuery] = useState('');
   const [branchFilter, setBranchFilter] = useState<'all' | 'current'>('all');
@@ -169,7 +172,8 @@ export const VersionHistoryModal: React.FC<Props> = ({
 
   useEffect(() => {
     if (isOpen && activeProjectId) {
-      setEmergencyDraft(readEmergencyDraft(activeProjectId));
+      const draft = readEmergencyDraft(activeProjectId);
+      queueMicrotask(() => setEmergencyDraft(draft));
     }
   }, [isOpen, activeProjectId]);
 

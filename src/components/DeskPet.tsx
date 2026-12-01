@@ -1,7 +1,7 @@
 import { DEFAULT_FELINE_DRIVES, type FelineDrives, type FelineMood, type GazeVector, type PettingZone,
   type ActiveToyMode,
 } from "../utils/felineEngine";
-﻿import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import katex from 'katex';
 import '../styles/deskPetEnhancements.css';
 import {
@@ -319,7 +319,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
 
   useEffect(() => {
     if (!isEnabled || isPaused || isReducedMotion || state === 'sleep' || state === 'loaf' || isDragging) {
-      setPupilOffset(prev => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 }));
+      queueMicrotask(() => setPupilOffset(prev => (prev.x === 0 && prev.y === 0 ? prev : { x: 0, y: 0 })));
       return;
     }
 
@@ -972,7 +972,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'knead-dough' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerKneadDough ? triggerKneadDough() : playSpecificAnimation?.('knead-dough', 3000);
+                          if (triggerKneadDough) triggerKneadDough(); else playSpecificAnimation?.('knead-dough', 3000);
                         }}
                       >
                         <span>{'\u{1F950}'} Biscuits Dough</span>
@@ -984,7 +984,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'pounce-prep' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerPouncePrep ? triggerPouncePrep() : playSpecificAnimation?.('pounce-prep', 2400);
+                          if (triggerPouncePrep) triggerPouncePrep(); else playSpecificAnimation?.('pounce-prep', 2400);
                         }}
                       >
                         <span>{'\u{1F3AF}'} Butt Wiggle</span>
@@ -996,9 +996,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'midnight-zoomies' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerMidnightZoomies
-                            ? triggerMidnightZoomies()
-                            : playSpecificAnimation?.('midnight-zoomies', 2800);
+                          if (triggerMidnightZoomies) triggerMidnightZoomies(); else playSpecificAnimation?.('midnight-zoomies', 2800);
                         }}
                       >
                         <span>{'\u{1F680}'} 3 AM Zoomies</span>
@@ -1010,7 +1008,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'slow-blink' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerSlowBlink ? triggerSlowBlink() : playSpecificAnimation?.('slow-blink', 3000);
+                          if (triggerSlowBlink) triggerSlowBlink(); else playSpecificAnimation?.('slow-blink', 3000);
                         }}
                       >
                         <span>{'\u{1F496}'} Love Blink</span>
@@ -1022,7 +1020,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'cheek-bunt' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerCheekBunt ? triggerCheekBunt() : playSpecificAnimation?.('cheek-bunt', 2400);
+                          if (triggerCheekBunt) triggerCheekBunt(); else playSpecificAnimation?.('cheek-bunt', 2400);
                         }}
                       >
                         <span>{'\u{1F970}'} Cheek Bunt</span>
@@ -1034,7 +1032,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'cello-leg' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerCelloLeg ? triggerCelloLeg() : playSpecificAnimation?.('cello-leg', 3200);
+                          if (triggerCelloLeg) triggerCelloLeg(); else playSpecificAnimation?.('cello-leg', 3200);
                         }}
                       >
                         <span>{'\u{1F3BB}'} Cello Leg</span>
@@ -1046,7 +1044,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'blep' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerBlep ? triggerBlep() : playSpecificAnimation?.('blep', 3000);
+                          if (triggerBlep) triggerBlep(); else playSpecificAnimation?.('blep', 3000);
                         }}
                       >
                         <span>{'\u{1F445}'} Tongue Blep</span>
@@ -1058,7 +1056,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'flehmen-sniff' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerFlehmenSniff ? triggerFlehmenSniff() : playSpecificAnimation?.('flehmen-sniff', 2800);
+                          if (triggerFlehmenSniff) triggerFlehmenSniff(); else playSpecificAnimation?.('flehmen-sniff', 2800);
                         }}
                       >
                         <span>{'\u{1F443}'} Flehmen Grimace</span>
@@ -1070,7 +1068,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'loaf-wiggle' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerLoafWiggle ? triggerLoafWiggle() : playSpecificAnimation?.('loaf-wiggle', 2400);
+                          if (triggerLoafWiggle) triggerLoafWiggle(); else playSpecificAnimation?.('loaf-wiggle', 2400);
                         }}
                       >
                         <span>{'\u{1F35E}'} Loaf Wiggle</span>
@@ -1082,7 +1080,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'focus-scholar' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerFocusScholar ? triggerFocusScholar() : playSpecificAnimation?.('focus-scholar', 4000);
+                          if (triggerFocusScholar) triggerFocusScholar(); else playSpecificAnimation?.('focus-scholar', 4000);
                         }}
                       >
                         <span>{'\u{1F9D8}'} Zen Scholar</span>
@@ -1094,9 +1092,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'qed-celebration' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerQedCelebration
-                            ? triggerQedCelebration()
-                            : playSpecificAnimation?.('qed-celebration', 3200);
+                          if (triggerQedCelebration) triggerQedCelebration(); else playSpecificAnimation?.('qed-celebration', 3200);
                         }}
                       >
                         <span>{'\u{1F3C6}'} Q.E.D. Proof</span>
@@ -1108,7 +1104,7 @@ export const DeskPet: React.FC<DeskPetProps> = ({
                         className={`companion-jukebox-chip ${state === 'math-zoomies' ? 'is-active' : ''}`}
                         onClick={e => {
                           e.stopPropagation();
-                          triggerMathZoomies ? triggerMathZoomies() : playSpecificAnimation?.('math-zoomies', 2800);
+                          if (triggerMathZoomies) triggerMathZoomies(); else playSpecificAnimation?.('math-zoomies', 2800);
                         }}
                       >
                         <span>{'\u{1F4D0}'} Math Zoomies</span>

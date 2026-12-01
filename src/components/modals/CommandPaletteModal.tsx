@@ -112,8 +112,10 @@ export const CommandPaletteModal: React.FC<Props> = ({
   // Auto-focus input on open
   useEffect(() => {
     if (isOpen) {
-      setQuery(initialMode === 'files' ? 'f:' : '');
-      setSelectedIndex(0);
+      queueMicrotask(() => {
+        setQuery(initialMode === 'files' ? 'f:' : '');
+        setSelectedIndex(0);
+      });
       const timer = setTimeout(() => inputRef.current?.focus(), 40);
       return () => clearTimeout(timer);
     }
@@ -382,6 +384,10 @@ export const CommandPaletteModal: React.FC<Props> = ({
     sections,
     onJumpToLine,
     onClose,
+    selectedEngine,
+    onSelectEngine,
+    isDeskPetEnabled,
+    onToggleDeskPet,
   ]);
 
   // Filter commands by search query and prefix modes
@@ -424,7 +430,7 @@ export const CommandPaletteModal: React.FC<Props> = ({
 
   // Reset selectedIndex when filter changes
   useEffect(() => {
-    setSelectedIndex(0);
+    queueMicrotask(() => setSelectedIndex(0));
   }, [filteredCommands.length, query]);
 
   // Auto-scroll the active option into view when selectedIndex changes
@@ -519,7 +525,7 @@ export const CommandPaletteModal: React.FC<Props> = ({
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Type a command, or prefix with @ (sections), # (formats), > (commands), p: (files)..."
+            placeholder="Type a command, or prefix with @ (sections), # (formats), > (commands), p: (projects), f: (files)..."
             style={{
               flex: 1,
               border: 'none',

@@ -86,10 +86,14 @@ export function useCodeMirror({
   const lastEmittedDocRef = useRef<string>(code);
 
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-
   const onCursorChangeRef = useRef(onCursorChange);
-  onCursorChangeRef.current = onCursorChange;
+  const hasYtextRef = useRef(Boolean(ytext));
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+    onCursorChangeRef.current = onCursorChange;
+    hasYtextRef.current = Boolean(ytext);
+  }, [onChange, onCursorChange, ytext]);
 
   // Initialize CodeMirror instance
   useEffect(() => {
@@ -156,7 +160,7 @@ export function useCodeMirror({
     if (!view) return;
 
     // If Yjs CRDT is active on this document, yCollab manages all document operations
-    if (ytext) return;
+    if (hasYtextRef.current) return;
 
     // Fast path: if `code` matches what CodeMirror itself just emitted, do nothing!
     if (code === lastEmittedDocRef.current) return;

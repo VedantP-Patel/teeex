@@ -3,9 +3,9 @@ import type { CompileMode, CompileState, ProjectFile } from '../types/latex';
 import type { EngineId } from '../services/latexCompiler';
 import { useTexEngine } from './useTexEngine';
 import { setCompilerState } from '../stores/compilerStore';
-import { parseBibtex, type BibEntry } from '../services/bibtexParser';
+import type { BibEntry } from '../services/bibtexParser';
+import { analysisWorker } from '../services/analysisWorkerClient';
 import {
-  parseSyncTex,
   forwardSync,
   normaliseTexPath,
   type SyncTexIndex,
@@ -86,22 +86,30 @@ export function useCompilerIntegration({
       .join('|');
   }, [files]);
 
-  const bibEntries = useMemo<BibEntry[]>(() => {
-    const bibFiles = files.filter(f => (f.name.endsWith('.bib') || f.type === 'bib') && f.content?.trim());
-    if (bibFiles.length === 0) return [];
+  const [asyncBibEntries, setAsyncBibEntries] = useState<BibEntry[]>([]);
 
-    const entriesMap = new Map<string, BibEntry>();
-    for (const bf of bibFiles) {
-      const parsed = parseBibtex(bf.content);
-      for (const entry of parsed) {
-        if (entry.key && !entriesMap.has(entry.key)) {
-          entriesMap.set(entry.key, entry);
-        }
-      }
-    }
-    return Array.from(entriesMap.values());
+  useEffect(() => {
+    if (!bibSignature) return;
+    const bibContents = files
+      .filter(f => (f.name.endsWith('.bib') || f.type === 'bib') && f.content?.trim())
+      .map(f => f.content);
+
+    if (bibContents.length === 0) return;
+
+    let cancelled = false;
+    void analysisWorker.parseBibtexAsync(bibContents).then((parsed) => {
+      if (!cancelled) setAsyncBibEntries(parsed);
+    });
+
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bibSignature]);
+
+  const bibEntries = useMemo<BibEntry[]>(() => {
+    return bibSignature ? asyncBibEntries : [];
+  }, [bibSignature, asyncBibEntries]);
 
   // Aggregated citations from .tex files + cached bibEntries
   const citations = useMemo(() => {
@@ -207,19 +215,21 @@ export function useCompilerIntegration({
     compileMode,
   ]);
 
+  const { compile: compileTexEngine } = texEngineView;
   const triggerCompile = useCallback(() => {
     setCompileState(prev => ({ ...prev, status: 'compiling' }));
-    texEngineView.compile();
-  }, [texEngineView.compile]);
+    compileTexEngine();
+  }, [compileTexEngine]);
 
-  // SyncTeX Index
+  // SyncTeX Index (parsed off the main UI thread in analysis.worker)
   const [syncTexIndex, setSyncTexIndex] = useState<SyncTexIndex | null>(null);
   useEffect(() => {
     const synctex = texEngineView.outcome?.synctex;
     if (!synctex) return;
 
     let cancelled = false;
-    void parseSyncTex(synctex)
+    void analysisWorker
+      .parseSyncTexAsync(synctex)
       .then(index => {
         if (!cancelled) setSyncTexIndex(index);
       })

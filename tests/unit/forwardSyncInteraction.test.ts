@@ -2,10 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   forwardSync,
   tagFor,
-  boxToRect,
   parseSyncTex,
   type SyncTexIndex,
-  type SyncTexBox,
 } from '../../src/services/synctex';
 
 const SP = 65536;

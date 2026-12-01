@@ -4,7 +4,6 @@ import {
   BUNDLED_PACKAGE_NAMES,
   preloadDocumentPackages,
   deleteMissFromIndexedDb,
-  openPackagesDb,
 } from '../../src/services/bundledPackages';
 
 describe('newtx Package Resolution and Upstream Fallback', () => {

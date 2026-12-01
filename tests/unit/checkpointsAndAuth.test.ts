@@ -7,7 +7,6 @@ vi.mock('../../src/services/supabaseClient', () => ({
 }));
 import {
   loadProjectCheckpoints,
-  saveProjectCheckpoints,
   createCheckpoint,
   deleteCheckpoint,
   haveFilesChanged,

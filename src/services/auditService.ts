@@ -4,7 +4,7 @@
  */
 
 import type { AuditLogEntry } from '../types/latex';
-import { getSupabaseClient, isSupabaseConnected } from './supabaseClient';
+import { getAuthUid, getSupabaseClient, isSupabaseConnected } from './supabaseClient';
 
 const AUDIT_STORAGE_PREFIX = 'teeex_audit_';
 const OUTBOX_DB_NAME = 'teeex_audit_outbox_db';
@@ -86,6 +86,8 @@ export async function flushAuditOutbox(): Promise<void> {
   const sb = isSupabaseConnected() ? getSupabaseClient() : null;
   if (isFlushing || !sb) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  const uid = await getAuthUid();
+  if (!uid) return;
 
   isFlushing = true;
   try {
@@ -195,8 +197,10 @@ export async function syncAuditLogsFromCloud(projectId: string): Promise<AuditLo
   await flushAuditOutbox();
   const local = getAuditLogs(projectId);
 
-  const sb = isSupabaseConnected() ? getSupabaseClient() : null;
+  const sb = isSupabaseConnected() && projectId ? getSupabaseClient() : null;
   if (!sb) return local;
+  const uid = await getAuthUid();
+  if (!uid) return local;
 
   try {
     const { data, error } = await sb

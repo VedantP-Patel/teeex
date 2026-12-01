@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { PdfDocument, type PdfSearchResult } from '../../src/services/pdfRenderer';
+import { PdfDocument } from '../../src/services/pdfRenderer';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist';
 
 describe('PDF In-Document Search (findText)', () => {

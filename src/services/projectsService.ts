@@ -5,6 +5,7 @@ import { getStoredSession } from './authService';
 import { verifyShareKey } from './shareSecurityService';
 import { safePostTask } from '../utils/scheduler';
 import { saveProjectOffline, loadProjectOffline } from './offlineStorageService';
+import { isOpfsSupported, writeOpfsFile } from './opfsStorageService';
 
 const PROJECTS_STORAGE_KEY = 'teeex_saved_projects';
 const ACTIVE_PROJECT_ID_KEY = 'teeex_active_project_id';
@@ -322,12 +323,52 @@ function pruneLocalStorageQuota(): void {
   } catch {}
 }
 
+const lastOfflineProjectSigs = new Map<string, string>();
+
+function computeProjectStorageSig(p: Project): string {
+  let h = 0x811c9dc5;
+  const mix = (s: string) => {
+    for (let i = 0; i < s.length; i++) {
+      h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+    }
+  };
+  mix(p.id);
+  mix(p.title || '');
+  mix(p.updatedAt || '');
+  mix(String(Boolean(p.isArchived)));
+  mix(String(p.files?.length || 0));
+  for (const f of p.files || []) {
+    mix(f.id);
+    mix(f.name);
+    mix(f.content || '');
+    if (f.dataUrl) {
+      mix(String(f.dataUrl.length));
+      mix(f.dataUrl.slice(0, 48));
+    }
+  }
+  return `${p.files?.length || 0}:${(h >>> 0).toString(36)}`;
+}
+
 export function saveProjects(projects: Project[]): void {
   const sanitized = projects.filter(p => p.id !== 'proj-guest' && p.title !== 'Sign In Required');
+  const activeId = typeof localStorage !== 'undefined' ? localStorage.getItem(ACTIVE_PROJECT_ID_KEY) : null;
 
-  // 1. Always mirror all sanitized projects to IndexedDB offline storage (which supports multi-GB quota)
+  // 1. Dirty-tracked mirror to IndexedDB offline storage (+ OPFS for active project)
   for (const p of sanitized) {
-    saveProjectOffline(p).catch(() => {});
+    const sig = computeProjectStorageSig(p);
+    if (lastOfflineProjectSigs.get(p.id) !== sig) {
+      lastOfflineProjectSigs.set(p.id, sig);
+      saveProjectOffline(p).catch(() => {});
+      if (isOpfsSupported() && (!activeId || p.id === activeId)) {
+        safePostTask(() => {
+          for (const f of p.files || []) {
+            if (f.type !== 'image' && typeof f.content === 'string') {
+              void writeOpfsFile(p.id, f.name, f.content);
+            }
+          }
+        });
+      }
+    }
   }
 
   // Helper to strip heavy binary figure assets from the localStorage payload.
@@ -375,7 +416,7 @@ export function saveProjects(projects: Project[]): void {
   // 2. Persist to localStorage with progressive quota fallback
   try {
     localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(forLocalStorage));
-  } catch (_err) {
+  } catch {
     pruneLocalStorageQuota();
     try {
       // Pass 1: Trim non-active project files >2000 chars and active files >50,000 chars (~1000 lines)
@@ -628,22 +669,38 @@ export async function pushProjectToCloud(
     // If not signed in as owner, check if we have an edit capability token
     if (shareToken && shareToken.startsWith('ed_')) {
       try {
-        const { error } = await supabase
-          .from('projects')
-          .update({
-            title: project.title,
-            files: project.files,
-            folders: project.folders || ['sections', 'figures'],
-            tags: project.tags,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', project.id);
+        const { error: rpcError } = await supabase.rpc('update_shared_project_by_token', {
+          p_project_id: project.id,
+          p_token: shareToken,
+          p_title: project.title,
+          p_files: project.files,
+          p_folders: project.folders || ['sections', 'figures'],
+          p_tags: project.tags,
+        });
 
-        if (error) {
+        if (!rpcError) {
+          return { success: true };
+        }
+
+        if (rpcError.code === 'PGRST202') {
+          const { error } = await supabase
+            .from('projects')
+            .update({
+              title: project.title,
+              files: project.files,
+              folders: project.folders || ['sections', 'figures'],
+              tags: project.tags,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', project.id);
+
+          if (!error) return { success: true };
           console.warn('Capability update error:', error.message);
           return { success: false, error: error.message };
         }
-        return { success: true };
+
+        console.warn('Capability update error:', rpcError.message);
+        return { success: false, error: rpcError.message };
       } catch (err: unknown) {
         const e = err as { message?: string };
         return { success: false, error: e?.message || 'Capability cloud update failed' };
@@ -710,6 +767,23 @@ export async function fetchSharedProjectFromCloud(
   if (!supabase) return { success: false, error: 'Supabase client not connected' };
 
   try {
+    const { data: rpcData, error: rpcError } = await supabase.rpc('get_shared_project_by_token', {
+      p_project_id: projectId,
+      p_token: shareToken,
+    });
+
+    if (!rpcError) {
+      const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+      if (!row) return { success: false, error: 'Shared project not found' };
+      return { success: true, project: rowToProject(row) };
+    }
+
+    if (rpcError.code !== 'PGRST202') {
+      console.warn('Error fetching shared project from cloud:', rpcError.message);
+      return { success: false, error: rpcError.message };
+    }
+
+    // Legacy fallback if 0006 RPC is not yet installed
     const { data, error } = await supabase
       .from('projects')
       .select('*')

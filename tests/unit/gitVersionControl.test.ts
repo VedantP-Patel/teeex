@@ -193,7 +193,7 @@ describe('Git Version Control & Visual Diff Service (Stage 20)', () => {
 
   describe('getSyncStatus', () => {
     it('accurately reports ahead count and isUpToDate status', () => {
-      const c1 = createCommit('proj-sync', 'Commit 1', 'Author', baseFiles);
+      createCommit('proj-sync', 'Commit 1', 'Author', baseFiles);
       let sync = getSyncStatus('proj-sync');
       expect(sync.ahead).toBe(1);
       expect(sync.isUpToDate).toBe(false);

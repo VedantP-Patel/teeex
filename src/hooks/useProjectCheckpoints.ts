@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
-import type { Checkpoint } from '../services/checkpointsService';
+import { useState, useEffect, useCallback } from 'react';
+import type { Checkpoint, WorkingTreeStatus } from '../services/checkpointsService';
 import {
   loadProjectCheckpoints,
   createCheckpoint,
@@ -17,6 +17,7 @@ import {
   createAutoSaveCheckpointIfNeeded,
 } from '../services/checkpointsService';
 import { getSupabaseClient, isSupabaseConnected } from '../services/supabaseClient';
+import { texEngine } from '../services/latexCompiler';
 import { projectStore, useProjectStore } from '../stores/projectStore';
 import type { UserProfile, ProjectFile } from '../types/latex';
 
@@ -45,27 +46,33 @@ export function useProjectCheckpoints({
 
   // Load checkpoints on project switch or user profile change — strictly decoupled from keystroke updates
   useEffect(() => {
+    let active = true;
     const localCps = loadProjectCheckpoints(activeProjectId, undefined, currentUser?.fullName || authorName || 'You');
-    setCheckpoints(localCps);
+    queueMicrotask(() => {
+      if (active) setCheckpoints(localCps);
+    });
 
     hydrateCheckpointsFromOffline(activeProjectId)
       .then(offlineCps => {
-        if (offlineCps && offlineCps.length > localCps.length) {
+        if (active && offlineCps && offlineCps.length > localCps.length) {
           setCheckpoints(offlineCps);
         }
       })
       .catch(() => { });
 
-    if (isSupabaseConnected()) {
+    if (isSupabaseConnected() && activeProjectId && currentUser?.authProvider === 'supabase') {
       fetchProjectCheckpointsFromCloud(activeProjectId)
         .then(res => {
-          if (res.success && res.checkpoints && res.checkpoints.length > 0) {
+          if (active && res.success && res.checkpoints && res.checkpoints.length > 0) {
             setCheckpoints(res.checkpoints);
           }
         })
         .catch(() => { });
     }
-  }, [activeProjectId, currentUser?.fullName, authorName]);
+    return () => {
+      active = false;
+    };
+  }, [activeProjectId, currentUser?.fullName, currentUser?.authProvider, authorName]);
 
   // Periodic Autosave Checkpoints (every 5 minutes during active session) — reads latest files on-demand
   useEffect(() => {
@@ -86,12 +93,6 @@ export function useProjectCheckpoints({
     return () => clearInterval(interval);
   }, [activeProjectId, currentUser?.fullName, authorName]);
 
-  // Working tree status for git staging/diff
-  const workingTreeStatus = useMemo(() => {
-    const head = checkpoints[0] || null;
-    return getWorkingTreeStatus(files, head);
-  }, [files, checkpoints]);
-
   // Git branches
   const [activeBranch, setActiveBranchState] = useState<string>(() => {
     return getActiveBranch(activeProjectId) || 'main';
@@ -100,20 +101,42 @@ export function useProjectCheckpoints({
     return getProjectBranches(activeProjectId);
   });
 
+  // Working tree status for git staging/diff (branch-filtered & debounced to stay off keystrokes)
+  const [workingTreeStatus, setWorkingTreeStatus] = useState<WorkingTreeStatus>(() => {
+    const head = checkpoints.find(c => (c.branch || 'main') === (getActiveBranch(activeProjectId) || 'main')) || checkpoints[0] || null;
+    return getWorkingTreeStatus(files, head);
+  });
+
   useEffect(() => {
+    const head = checkpoints.find(c => (c.branch || 'main') === activeBranch) || checkpoints[0] || null;
+    const timer = setTimeout(() => {
+      setWorkingTreeStatus(getWorkingTreeStatus(files, head));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [files, checkpoints, activeBranch]);
+
+  useEffect(() => {
+    let active = true;
+    const nextBranch = getActiveBranch(activeProjectId);
+    const nextBranches = getProjectBranches(activeProjectId);
     queueMicrotask(() => {
-      setActiveBranchState(getActiveBranch(activeProjectId));
-      setProjectBranches(getProjectBranches(activeProjectId));
+      if (active) {
+        setActiveBranchState(nextBranch);
+        setProjectBranches(nextBranches);
+      }
     });
 
-    const sb = isSupabaseConnected() ? getSupabaseClient() : null;
+    const sb =
+      isSupabaseConnected() && activeProjectId && currentUser?.authProvider === 'supabase'
+        ? getSupabaseClient()
+        : null;
     if (sb && activeProjectId) {
       void sb
         .from('project_branches')
         .select('name')
         .eq('project_id', activeProjectId)
         .then(({ data, error }: { data: Array<{ name: string }> | null; error: unknown }) => {
-          if (error || !data || data.length === 0) return;
+          if (!active || error || !data || data.length === 0) return;
           const local = getProjectBranches(activeProjectId);
           const merged = Array.from(new Set(['main', ...local, ...data.map((r) => r.name)]));
           for (const b of data) {
@@ -124,11 +147,15 @@ export function useProjectCheckpoints({
           setProjectBranches(merged);
         });
     }
-  }, [activeProjectId]);
+    return () => {
+      active = false;
+    };
+  }, [activeProjectId, currentUser?.authProvider]);
 
   const handleSwitchBranch = useCallback((branchName: string, checkoutHead = false) => {
     setActiveBranch(activeProjectId, branchName);
     setActiveBranchState(branchName);
+    texEngine.invalidateProjectAux(activeProjectId);
     if (onToast) onToast(`Switched to branch "${branchName}"`);
 
     if (checkoutHead && setFiles) {

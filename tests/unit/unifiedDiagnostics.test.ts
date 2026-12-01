@@ -23,10 +23,13 @@ describe('Unified Diagnostics & Quick Fix Hook', () => {
     compilerDiagnostics: CompileDiagnostic[];
     activeFileName: string;
   }) {
-    hookResult = useUnifiedDiagnostics({
+    const result = useUnifiedDiagnostics({
       parserDiagnostics,
       compilerDiagnostics,
       activeFileName,
+    });
+    React.useEffect(() => {
+      hookResult = result;
     });
     return null;
   }

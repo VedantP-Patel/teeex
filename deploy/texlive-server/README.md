@@ -6,51 +6,31 @@ When documents use packages beyond `texlive-basic` (e.g. `\usepackage{tikz}`, `\
 
 ---
 
-## 1-Click / Free Tier Deployments
+## $0 Production Default vs Optional Self-Hosting
 
-### Option 1: Railway.app (Free Tier — Recommended)
-1. Go to [railway.app](https://railway.app) and click **New Project** -> **Deploy from GitHub repo**.
-2. Select your Teeex repo and set the root directory to `deploy/texlive-server`.
-3. In **Variables**, you can optionally set:
-   - `PORT`: `8080` (Railway detects this automatically)
-   - `UPSTREAM_URL`: `https://texlive2026.texlyre.org`
-4. In **Settings** -> **Networking**, click **Generate Domain** (e.g. `https://teeex-texlive.up.railway.app`).
-5. Copy your domain and set it in your frontend environment variables:
-   ```env
-   VITE_TEXLIVE_REMOTE_ENDPOINT=https://teeex-texlive.up.railway.app
-   ```
+### Default ($0/month, Zero Trial, Built-In): Cloudflare Pages Edge Proxy (`/api/texlive`)
+Teeex already ships a same-origin Cloudflare Pages Function at `functions/api/texlive/[[path]].ts`.
+When `VITE_TEXLIVE_REMOTE_ENDPOINT` is **left unset** in Cloudflare Pages Environment Variables, Teeex resolves packages automatically via:
+1. Static bundled `/packages/*` (`169` essential files, unlimited `$0` CDN),
+2. Same-origin `/api/texlive/*` Edge Cache proxy (`100,000` free req/day, no credit card, never expires, zero spin-down), and
+3. Direct CORS fallback to `https://texlive2026.texlyre.org`.
 
-### Option 2: Render.com (Free Tier)
-1. Go to [render.com](https://render.com) -> **New Web Service**.
-2. Connect your repository.
-3. Settings:
-   - Root Directory: `deploy/texlive-server`
-   - Environment: `Docker`
-   - Plan: `Free`
-4. Copy the assigned URL (e.g. `https://teeex-texlive.onrender.com`) and set:
-   ```env
-   VITE_TEXLIVE_REMOTE_ENDPOINT=https://teeex-texlive.onrender.com
-   ```
+No separate Railway/PaaS container is needed. The Node/Docker server in this directory is strictly optional if you want to mirror packages on your own Docker host, VPS, Koyeb, or Render.
 
-### Option 3: Fly.io (Free Tier)
-1. Install flyctl: `powershell -Command "iwr https://fly.io/install.ps1 -useb | iex"`
-2. From this folder:
-   ```bash
-   cd deploy/texlive-server
-   fly launch
-   fly deploy
-   ```
-3. Set your endpoint in the main project:
-   ```env
-   VITE_TEXLIVE_REMOTE_ENDPOINT=https://your-app.fly.dev
-   ```
-
-### Option 4: Local or VPS Docker
+### Option 1: Local or VPS Docker
 ```bash
 cd deploy/texlive-server
 docker compose up -d
 ```
 Accessible locally at `http://localhost:8080`.
+
+### Option 2: Koyeb Free Tier (No Credit Card, Docker)
+1. Deploy `deploy/texlive-server` as a Docker service on Koyeb (free instance; sleeps after 1h idle).
+2. Set `VITE_TEXLIVE_REMOTE_ENDPOINT=https://your-app.koyeb.app`.
+
+### Option 3: Render.com Free Tier (No Credit Card, Docker)
+1. Go to [render.com](https://render.com) -> **New Web Service** (`deploy/texlive-server`, Docker, Free plan; note free web services spin down after 15m idle).
+2. Set `VITE_TEXLIVE_REMOTE_ENDPOINT=https://teeex-texlive.onrender.com`.
 
 ---
 

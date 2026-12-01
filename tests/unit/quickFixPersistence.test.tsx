@@ -15,7 +15,7 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
   it('correctly replaces table captions with \\captionof{table} in unified diagnostics', () => {
     let hookResult: UnifiedDiagnosticsResult | null = null;
     const TestComponent = () => {
-      hookResult = useUnifiedDiagnostics({
+      const result = useUnifiedDiagnostics({
         compilerDiagnostics: [
           {
             id: 'c-table',
@@ -34,6 +34,9 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
           },
         ],
         activeFileName: 'main.tex',
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     };
@@ -83,7 +86,7 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
   it('correctly replaces figure captions with \\captionof{figure} in unified diagnostics', () => {
     let hookResult: UnifiedDiagnosticsResult | null = null;
     const TestComponent = () => {
-      hookResult = useUnifiedDiagnostics({
+      const result = useUnifiedDiagnostics({
         compilerDiagnostics: [
           {
             id: 'c-fig',
@@ -102,6 +105,9 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
           },
         ],
         activeFileName: 'main.tex',
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     };
@@ -181,11 +187,14 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
 
     let hookResult: any = null;
     const TestComponent = () => {
-      hookResult = useAutosaveRecovery({
+      const result = useAutosaveRecovery({
         activeProject,
         files: activeProject.files,
         folders: activeProject.folders || [],
         projectTitle: activeProject.title,
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     };
@@ -256,7 +265,7 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
   it('cleanly deletes marker line when applying empty string quick-fix', () => {
     let hookResult: UnifiedDiagnosticsResult | null = null;
     const TestComponent = () => {
-      hookResult = useUnifiedDiagnostics({
+      const result = useUnifiedDiagnostics({
         parserDiagnostics: [
           {
             id: 'remove-comment-line-2',
@@ -275,6 +284,9 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
           },
         ],
         activeFileName: 'main.tex',
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     };
@@ -321,7 +333,7 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
   it('cleanly removes duplicate document sections after \\end{document}', () => {
     let hookResult: UnifiedDiagnosticsResult | null = null;
     const TestComponent = () => {
-      hookResult = useUnifiedDiagnostics({
+      const result = useUnifiedDiagnostics({
         parserDiagnostics: [
           {
             id: 'trailing-content-5',
@@ -340,6 +352,9 @@ describe('Quick-Fix Persistence & Anti-Revert Suite', () => {
           },
         ],
         activeFileName: 'main.tex',
+      });
+      React.useEffect(() => {
+        hookResult = result;
       });
       return null;
     };

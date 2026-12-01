@@ -1,9 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as Y from 'yjs';
 import { Awareness, encodeAwarenessUpdate, applyAwarenessUpdate } from 'y-protocols/awareness';
-import * as buffer from 'lib0/buffer';
 import { SupabaseYjsProvider, CHUNK_SIZE } from '../../src/services/yjsProvider';
-import type { Collaborator, ProjectFile, ReviewComment, TrackedChange } from '../../src/types/latex';
+import type { Collaborator, ProjectFile, ReviewComment } from '../../src/types/latex';
 
 describe('Stage 7: Yjs CRDT Collaboration Engine', () => {
   let docA: Y.Doc;

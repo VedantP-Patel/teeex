@@ -5,7 +5,7 @@
  */
 
 import type { ProjectFile } from '../types/latex';
-import { getSupabaseClient, isSupabaseConnected } from './supabaseClient';
+import { getSupabaseClient, getAuthUid, isSupabaseConnected } from './supabaseClient';
 import { computeLineDiff } from './diffService';
 import { saveCheckpointsOffline, loadCheckpointsOffline } from './offlineStorageService';
 
@@ -135,7 +135,7 @@ export function createBranch(
   if (!projectId) return { success: false, error: 'Invalid project ID' };
   const cleanName = branchName.trim().replace(/\s+/g, '-').toLowerCase();
   if (!cleanName) return { success: false, error: 'Branch name cannot be empty' };
-  if (!/^[a-z0-9_\-\/\.]+$/.test(cleanName)) {
+  if (!/^[a-z0-9_\-/.]+$/.test(cleanName)) {
     return { success: false, error: 'Branch name can only contain lowercase alphanumeric, -, _, /, and .' };
   }
 
@@ -567,17 +567,43 @@ export async function deleteCheckpoint(projectId: string, checkpointId: string):
 }
 
 /**
- * Push a single checkpoint to the Supabase checkpoints table.
+ * Push a single checkpoint to the Supabase checkpoints table (or capability RPC).
  */
 export async function pushCheckpointToCloud(
   projectId: string,
-  checkpoint: Checkpoint
+  checkpoint: Checkpoint,
+  shareToken?: string | null
 ): Promise<{ success: boolean; error?: string }> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClient(shareToken);
   if (!supabase) return { success: false, error: 'Supabase client not connected' };
 
   try {
-    const row = {
+    const uid = await getAuthUid();
+    if (!uid && shareToken && shareToken.startsWith('ed_')) {
+      const { error: rpcError } = await supabase.rpc('insert_shared_checkpoint', {
+        p_project_id: projectId,
+        p_token: shareToken,
+        p_id: checkpoint.id,
+        p_name: checkpoint.name || checkpoint.message || 'Commit',
+        p_timestamp: checkpoint.timestamp,
+        p_author: checkpoint.author,
+        p_files: checkpoint.files,
+        p_branch: checkpoint.branch || 'main',
+        p_short_sha: checkpoint.shortSha || '',
+        p_description: checkpoint.description || '',
+        p_stats: checkpoint.stats || {},
+        p_parent_id: checkpoint.parentId ?? null,
+        p_is_auto_save: Boolean(checkpoint.isAutoSave),
+        p_created_at: checkpoint.createdAt || new Date().toISOString(),
+      });
+      if (rpcError) {
+        console.warn('Checkpoint capability push error:', rpcError.message);
+        return { success: false, error: rpcError.message };
+      }
+      return { success: true };
+    }
+
+    const legacyRow = {
       id: checkpoint.id,
       project_id: projectId,
       name: checkpoint.name || checkpoint.message,
@@ -586,8 +612,23 @@ export async function pushCheckpointToCloud(
       files: checkpoint.files,
       created_at: checkpoint.createdAt || new Date().toISOString(),
     };
+    const fullRow = {
+      ...legacyRow,
+      branch: checkpoint.branch || 'main',
+      short_sha: checkpoint.shortSha || '',
+      description: checkpoint.description || '',
+      stats: checkpoint.stats || {},
+      parent_id: checkpoint.parentId ?? null,
+      is_auto_save: Boolean(checkpoint.isAutoSave),
+    };
 
-    const { error } = await supabase.from('checkpoints').upsert(row, { onConflict: 'id' });
+    let { error } = await supabase.from('checkpoints').upsert(fullRow, { onConflict: 'id' });
+    if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
+      // Schema compatibility fallback for pre-0006 checkpoints tables
+      const retry = await supabase.from('checkpoints').upsert(legacyRow, { onConflict: 'id' });
+      error = retry.error;
+    }
+
     if (error) {
       console.warn('Checkpoint push to cloud error:', error.message);
       return { success: false, error: error.message };
@@ -603,7 +644,8 @@ export async function pushCheckpointToCloud(
  * Push all un-synced local commits to Supabase Cloud.
  */
 export async function pushCommitsToCloud(
-  projectId: string
+  projectId: string,
+  shareToken?: string | null
 ): Promise<{ success: boolean; pushedCount: number; error?: string }> {
   const local = loadProjectCheckpoints(projectId);
   const unsynced = local.filter(c => !c.isSyncedToCloud);
@@ -614,7 +656,7 @@ export async function pushCommitsToCloud(
 
   let pushed = 0;
   for (const cp of unsynced) {
-    const res = await pushCheckpointToCloud(projectId, cp);
+    const res = await pushCheckpointToCloud(projectId, cp, shareToken);
     if (res.success) {
       cp.isSyncedToCloud = true;
       pushed++;
@@ -629,19 +671,35 @@ export async function pushCommitsToCloud(
  * Fetch remote checkpoints from Supabase and merge with local commits.
  */
 export async function fetchProjectCheckpointsFromCloud(
-  projectId: string
+  projectId: string,
+  shareToken?: string | null
 ): Promise<{ success: boolean; checkpoints: Checkpoint[]; error?: string }> {
-  const supabase = getSupabaseClient();
+  const supabase = getSupabaseClient(shareToken);
   if (!supabase || !projectId) {
     return { success: false, checkpoints: loadProjectCheckpoints(projectId), error: 'Not connected' };
   }
 
   try {
-    const { data, error } = await supabase
-      .from('checkpoints')
-      .select('*')
-      .eq('project_id', projectId)
-      .order('created_at', { ascending: false });
+    const uid = await getAuthUid();
+    let data: any[] | null = null;
+    let error: { message: string } | null = null;
+
+    if (!uid && shareToken) {
+      const rpcRes = await supabase.rpc('list_shared_checkpoints', {
+        p_project_id: projectId,
+        p_token: shareToken,
+      });
+      data = Array.isArray(rpcRes.data) ? rpcRes.data : [];
+      error = rpcRes.error;
+    } else {
+      const tableRes = await supabase
+        .from('checkpoints')
+        .select('*')
+        .eq('project_id', projectId)
+        .order('created_at', { ascending: false });
+      data = tableRes.data;
+      error = tableRes.error;
+    }
 
     if (error) {
       return { success: false, checkpoints: loadProjectCheckpoints(projectId), error: error.message };
@@ -653,7 +711,8 @@ export async function fetchProjectCheckpointsFromCloud(
 
     const cloudCheckpoints: Checkpoint[] = data.map((r: any) => {
       const id = r.id;
-      const shortSha = id.replace(/^(commit-|cp-)/, '').slice(0, 7) || generateShortSha(id);
+      const shortSha =
+        r.short_sha || id.replace(/^(commit-|cp-)/, '').slice(0, 7) || generateShortSha(id);
       return {
         id,
         shortSha,
@@ -664,8 +723,14 @@ export async function fetchProjectCheckpointsFromCloud(
         timestamp: r.timestamp,
         author: r.author,
         files: Array.isArray(r.files) ? r.files : [],
+        stats: r.stats && typeof r.stats === 'object' ? r.stats : undefined,
+        parentId: r.parent_id ?? null,
+        branch: r.branch || 'main',
         isSyncedToCloud: true,
-        isAutoSave: r.name?.toLowerCase().startsWith('auto-save'),
+        isAutoSave:
+          typeof r.is_auto_save === 'boolean'
+            ? r.is_auto_save
+            : r.name?.toLowerCase().startsWith('auto-save'),
         createdAt: r.created_at,
       };
     });
@@ -681,7 +746,7 @@ export async function fetchProjectCheckpointsFromCloud(
       if (!map.has(cp.id)) {
         map.set(cp.id, cp);
         // Push any local-only checkpoints to cloud in background
-        pushCheckpointToCloud(projectId, cp).catch(() => {});
+        pushCheckpointToCloud(projectId, cp, shareToken).catch(() => {});
       }
     }
 

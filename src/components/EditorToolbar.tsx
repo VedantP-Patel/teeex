@@ -864,18 +864,17 @@ const formatDividerStyle: React.CSSProperties = {
 };
 
 const editorToolbarStyle: React.CSSProperties = {
-  height: 38,
+  minHeight: 38,
+  height: 'auto',
   backgroundColor: 'var(--bg-surface-0)',
   borderBottom: '1px solid var(--border-subtle)',
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  padding: '0 10px',
+  flexWrap: 'wrap',
+  padding: '5px 10px',
   flexShrink: 0,
-  overflowX: 'auto',
-  overflowY: 'hidden',
-  whiteSpace: 'nowrap',
-  gap: 8,
+  gap: 6,
 };
 
 const toolBtnStyle: React.CSSProperties = {

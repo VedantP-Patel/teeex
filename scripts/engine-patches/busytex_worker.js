@@ -120,6 +120,148 @@ self._newlyFetchedRemoteMisses = [];
     };
 })();
 
+(function installChunkedAssetFetchInterceptor() {
+    if (typeof self.fetch !== 'function') return;
+
+    const origFetch = self.fetch.bind(self);
+    let manifestPromise = null;
+
+    async function loadChunksManifest() {
+        if (manifestPromise) return manifestPromise;
+        manifestPromise = (async () => {
+            try {
+                const res = await origFetch('/core/busytex/chunks/manifest.json', { cache: 'no-cache' });
+                if (!res.ok) return null;
+                const ct = res.headers.get('content-type') || '';
+                if (ct.includes('text/html')) return null;
+                return await res.json();
+            } catch {
+                return null;
+            }
+        })();
+        return manifestPromise;
+    }
+
+    async function readOpfsAsset(assetName, expectedSha) {
+        try {
+            if (!self.navigator?.storage?.getDirectory) return null;
+            const root = await self.navigator.storage.getDirectory();
+            const dir = await root.getDirectoryHandle('teeex-engine', { create: false });
+            const metaHandle = await dir.getFileHandle(`${assetName}.sha256`, { create: false });
+            const metaText = await (await metaHandle.getFile()).text();
+            if (metaText.trim() !== expectedSha) return null;
+            const dataHandle = await dir.getFileHandle(assetName, { create: false });
+            const file = await dataHandle.getFile();
+            return await file.arrayBuffer();
+        } catch {
+            return null;
+        }
+    }
+
+    async function writeOpfsAsset(assetName, expectedSha, buffer) {
+        try {
+            if (!self.navigator?.storage?.getDirectory) return;
+            const root = await self.navigator.storage.getDirectory();
+            const dir = await root.getDirectoryHandle('teeex-engine', { create: true });
+            const dataHandle = await dir.getFileHandle(assetName, { create: true });
+            if (typeof dataHandle.createSyncAccessHandle === 'function') {
+                const sync = await dataHandle.createSyncAccessHandle();
+                try {
+                    sync.truncate(0);
+                    sync.write(new Uint8Array(buffer), { at: 0 });
+                    sync.flush();
+                } finally {
+                    sync.close();
+                }
+            } else {
+                const w = await dataHandle.createWritable();
+                await w.write(buffer);
+                await w.close();
+            }
+            const metaHandle = await dir.getFileHandle(`${assetName}.sha256`, { create: true });
+            const mw = await metaHandle.createWritable();
+            await mw.write(expectedSha);
+            await mw.close();
+        } catch {
+            // Non-fatal: OPFS unavailable or locked
+        }
+    }
+
+    self.fetch = async function (input, init) {
+        const rawUrl = typeof input === 'string' ? input : (input && input.url) || '';
+        const match = rawUrl.match(/\/core\/busytex\/([^/?#]+\.(?:wasm|data))(?:\?.*)?$/);
+        if (!match) {
+            return origFetch(input, init);
+        }
+
+        const assetName = match[1];
+        const manifest = await loadChunksManifest();
+        const entry = manifest?.assets?.[assetName];
+        if (!entry || !Array.isArray(entry.chunks) || entry.chunks.length === 0) {
+            return origFetch(input, init);
+        }
+
+        const contentType = assetName.endsWith('.wasm') ? 'application/wasm' : 'application/octet-stream';
+        const cacheInOpfs = assetName.endsWith('.wasm');
+
+        if (cacheInOpfs && entry.sha256) {
+            const cachedBuf = await readOpfsAsset(assetName, entry.sha256);
+            if (cachedBuf && cachedBuf.byteLength === entry.bytes) {
+                return new Response(cachedBuf, {
+                    status: 200,
+                    headers: {
+                        'Content-Type': contentType,
+                        'Content-Length': String(entry.bytes),
+                    },
+                });
+            }
+        }
+
+        const chunks = entry.chunks;
+        const collected = cacheInOpfs ? new Uint8Array(entry.bytes) : null;
+        let offset = 0;
+
+        const stream = new ReadableStream({
+            async start(controller) {
+                try {
+                    for (const part of chunks) {
+                        const res = await origFetch(`/core/busytex/chunks/${part.file}`);
+                        if (!res.ok || !res.body) {
+                            throw new Error(`Failed loading engine chunk ${part.file} (HTTP ${res.status})`);
+                        }
+                        const reader = res.body.getReader();
+                        while (true) {
+                            const { done, value } = await reader.read();
+                            if (done) break;
+                            if (value && value.byteLength > 0) {
+                                if (collected) {
+                                    collected.set(value, offset);
+                                    offset += value.byteLength;
+                                }
+                                controller.enqueue(value);
+                            }
+                        }
+                    }
+                    controller.close();
+                    if (collected && offset === entry.bytes && entry.sha256) {
+                        void writeOpfsAsset(assetName, entry.sha256, collected.buffer);
+                    }
+                } catch (err) {
+                    controller.error(err);
+                }
+            },
+        });
+
+        return new Response(stream, {
+            status: 200,
+            headers: {
+                'Content-Type': contentType,
+                'Content-Length': String(entry.bytes),
+            },
+        });
+    };
+})();
+
 self.pipeline = null;
 
 onmessage = async ({ data: { files, main_tex_path, bibtex, biber, makeindex, rerun, busytex_wasm, busytex_js, biber_js, biber_wasm, biber_data, preload_data_packages_js, data_packages_js, texmf_local, preload, verbose, driver, remote_endpoint, shell_escape, clean, load_shell_handler_script, read_project_files, write_texlive_remote_files, write_texlive_remote_misses } }) => {

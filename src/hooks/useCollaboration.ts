@@ -73,7 +73,13 @@ export function useCollaboration({
 
   // Sync role with base calculation
   useEffect(() => {
-    setCurrentRole(initialRole);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setCurrentRole(initialRole);
+    });
+    return () => {
+      active = false;
+    };
   }, [initialRole]);
 
   // Asynchronous server verification for unknown edit capability keys (Finding 2)
@@ -130,28 +136,40 @@ export function useCollaboration({
 
   // Keep selfUser updated reactively when currentRole or currentUser changes (Finding 7)
   useEffect(() => {
-    setSelfUser(prev => {
-      const nextRole = currentRole || 'owner';
-      const nextName = currentUser?.fullName || prev.name;
-      const nextAvatar = nextName.substring(0, 2).toUpperCase();
-      const nextColor = currentUser?.avatarColor || prev.color;
-      if (prev.role === nextRole && prev.name === nextName && prev.color === nextColor) {
-        return prev;
-      }
-      return {
-        ...prev,
-        role: nextRole,
-        name: nextName,
-        avatar: nextAvatar,
-        color: nextColor,
-      };
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setSelfUser(prev => {
+        const nextRole = currentRole || 'owner';
+        const nextName = currentUser?.fullName || prev.name;
+        const nextAvatar = nextName.substring(0, 2).toUpperCase();
+        const nextColor = currentUser?.avatarColor || prev.color;
+        if (prev.role === nextRole && prev.name === nextName && prev.color === nextColor) {
+          return prev;
+        }
+        return {
+          ...prev,
+          role: nextRole,
+          name: nextName,
+          avatar: nextAvatar,
+          color: nextColor,
+        };
+      });
     });
+    return () => {
+      active = false;
+    };
   }, [currentRole, currentUser]);
 
   // Yjs CRDT Collaboration Provider
   const [provider, setProvider] = useState<SupabaseYjsProvider | null>(null);
   const providerRef = useRef<SupabaseYjsProvider | null>(null);
   const selfUserRef = useRef(selfUser);
+  const initialRoleRef = useRef(initialRole);
+
+  useEffect(() => {
+    initialRoleRef.current = initialRole;
+  }, [initialRole]);
 
   const [activeCursorLine, setActiveCursorLine] = useState<number>(1);
   const cursorThrottleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -168,7 +186,7 @@ export function useCollaboration({
       const currentFiles = projectStore.getState().files;
       const resolvedSelfUser: Collaborator = {
         ...selfUserRef.current,
-        role: initialRole,
+        role: initialRoleRef.current,
       };
       selfUserRef.current = resolvedSelfUser;
       p = new SupabaseYjsProvider(

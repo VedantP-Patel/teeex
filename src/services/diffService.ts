@@ -1,7 +1,7 @@
 /**
  * Diff Service for Teeex
  * Computes high-performance line-by-line and intra-line word differences
- * between file revisions using Longest Common Subsequence (LCS).
+ * using Myers' O((N+M)D) greedy diff algorithm (no line-count truncation).
  */
 
 import type { ProjectFile } from '../types/latex';
@@ -55,12 +55,113 @@ export interface FileDiffSummary {
   diff: DiffResult;
 }
 
+type EditOp =
+  | { type: 'equal'; oldIdx: number; newIdx: number }
+  | { type: 'delete'; oldIdx: number }
+  | { type: 'insert'; newIdx: number };
+
+/**
+ * Myers O((N+M)D) diff over any equality-comparable sequence.
+ * Falls back cleanly to a linear delete+insert emit only if edit distance exceeds `maxD`
+ * (guards worst-case memory on totally unrelated multi-megabyte inputs).
+ */
+function myersDiff<T>(a: readonly T[], b: readonly T[], maxD = 8192): EditOp[] {
+  const n = a.length;
+  const m = b.length;
+  if (n === 0 && m === 0) return [];
+  if (n === 0) {
+    return b.map((_, j) => ({ type: 'insert', newIdx: j }));
+  }
+  if (m === 0) {
+    return a.map((_, i) => ({ type: 'delete', oldIdx: i }));
+  }
+
+  const max = Math.min(n + m, maxD);
+  const offset = max;
+  const v = new Int32Array(2 * max + 1);
+  v.fill(-1);
+  v[offset + 1] = 0;
+
+  const trace: Int32Array[] = [];
+  let foundD = -1;
+
+  outer: for (let d = 0; d <= max; d++) {
+    trace.push(v.slice());
+    for (let k = -d; k <= d; k += 2) {
+      const kOff = k + offset;
+      let x: number;
+      if (k === -d || (k !== d && v[kOff - 1] < v[kOff + 1])) {
+        x = v[kOff + 1];
+      } else {
+        x = v[kOff - 1] + 1;
+      }
+      let y = x - k;
+      while (x < n && y < m && a[x] === b[y]) {
+        x++;
+        y++;
+      }
+      v[kOff] = x;
+      if (x >= n && y >= m) {
+        foundD = d;
+        break outer;
+      }
+    }
+  }
+
+  if (foundD === -1) {
+    // Extremely large edit distance beyond maxD: emit whole replacement without truncating lines
+    const ops: EditOp[] = [];
+    for (let i = 0; i < n; i++) ops.push({ type: 'delete', oldIdx: i });
+    for (let j = 0; j < m; j++) ops.push({ type: 'insert', newIdx: j });
+    return ops;
+  }
+
+  const opsRev: EditOp[] = [];
+  let x = n;
+  let y = m;
+
+  for (let d = foundD; d > 0; d--) {
+    const prevV = trace[d];
+    const k = x - y;
+    const kOff = k + offset;
+    let prevK: number;
+    if (k === -d || (k !== d && prevV[kOff - 1] < prevV[kOff + 1])) {
+      prevK = k + 1;
+    } else {
+      prevK = k - 1;
+    }
+    const prevX = prevV[prevK + offset];
+    const prevY = prevX - prevK;
+
+    while (x > prevX && y > prevY) {
+      x--;
+      y--;
+      opsRev.push({ type: 'equal', oldIdx: x, newIdx: y });
+    }
+
+    if (x > prevX) {
+      x--;
+      opsRev.push({ type: 'delete', oldIdx: x });
+    } else if (y > prevY) {
+      y--;
+      opsRev.push({ type: 'insert', newIdx: y });
+    }
+  }
+
+  while (x > 0 && y > 0) {
+    x--;
+    y--;
+    opsRev.push({ type: 'equal', oldIdx: x, newIdx: y });
+  }
+
+  return opsRev.reverse();
+}
+
 /**
  * Tokenizes a string into words, LaTeX control sequences, punctuation, and whitespace.
  */
 function tokenizeWords(str: string): string[] {
   if (!str) return [];
-  // Matches LaTeX commands (\section, \alpha), words, spaces, or individual punctuation
   const regex = /(\\[a-zA-Z@]+|\s+|[a-zA-Z0-9_]+|[^\s\w\\])/g;
   const tokens: string[] = [];
   let m: RegExpExecArray | null;
@@ -71,68 +172,43 @@ function tokenizeWords(str: string): string[] {
 }
 
 /**
- * Computes word-level diff between two lines using LCS.
+ * Computes word-level diff between two lines using Myers diff.
  */
 export function computeWordDiff(
   oldLine: string,
-  newLine: string
+  newLine: string,
 ): { oldTokens: DiffToken[]; newTokens: DiffToken[] } {
   const tokA = tokenizeWords(oldLine);
   const tokB = tokenizeWords(newLine);
 
-  const lenA = tokA.length;
-  const lenB = tokB.length;
-
-  // Bounded check for extremely long single lines (fallback to single token)
-  if (lenA > 250 || lenB > 250) {
+  if (tokA.length > 400 || tokB.length > 400) {
     return {
       oldTokens: [{ text: oldLine, type: 'removed' }],
       newTokens: [{ text: newLine, type: 'added' }],
     };
   }
 
-  // LCS Dynamic Programming table
-  const dp: number[][] = Array.from({ length: lenA + 1 }, () => new Array(lenB + 1).fill(0));
-  for (let i = 1; i <= lenA; i++) {
-    for (let j = 1; j <= lenB; j++) {
-      if (tokA[i - 1] === tokB[j - 1]) {
-        dp[i][j] = dp[i - 1][j - 1] + 1;
-      } else {
-        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
-      }
+  const ops = myersDiff(tokA, tokB, 800);
+  const oldTokens: DiffToken[] = [];
+  const newTokens: DiffToken[] = [];
+
+  for (const op of ops) {
+    if (op.type === 'equal') {
+      oldTokens.push({ text: tokA[op.oldIdx], type: 'unchanged' });
+      newTokens.push({ text: tokB[op.newIdx], type: 'unchanged' });
+    } else if (op.type === 'delete') {
+      oldTokens.push({ text: tokA[op.oldIdx], type: 'removed' });
+    } else {
+      newTokens.push({ text: tokB[op.newIdx], type: 'added' });
     }
   }
 
-  const oldTokensRev: DiffToken[] = [];
-  const newTokensRev: DiffToken[] = [];
-
-  let i = lenA;
-  let j = lenB;
-
-  while (i > 0 || j > 0) {
-    if (i > 0 && j > 0 && tokA[i - 1] === tokB[j - 1]) {
-      oldTokensRev.push({ text: tokA[i - 1], type: 'unchanged' });
-      newTokensRev.push({ text: tokB[j - 1], type: 'unchanged' });
-      i--;
-      j--;
-    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
-      newTokensRev.push({ text: tokB[j - 1], type: 'added' });
-      j--;
-    } else if (i > 0 && (j === 0 || dp[i][j - 1] < dp[i - 1][j])) {
-      oldTokensRev.push({ text: tokA[i - 1], type: 'removed' });
-      i--;
-    }
-  }
-
-  return {
-    oldTokens: oldTokensRev.reverse(),
-    newTokens: newTokensRev.reverse(),
-  };
+  return { oldTokens, newTokens };
 }
 
 /**
- * Computes line-by-line diff using prefix/suffix Heckel-Myers trimming + LCS,
- * enhancing replaced lines with intra-line word highlights in sub-millisecond time.
+ * Computes line-by-line diff using prefix/suffix trimming + Myers O((N+M)D) diff,
+ * enhancing replaced lines with intra-line word highlights.
  */
 export function computeLineDiff(oldContent: string, newContent: string): DiffResult {
   if (oldContent === newContent) {
@@ -163,7 +239,6 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
   const m = linesA.length;
   const n = linesB.length;
 
-  // Handle completely empty old content (pure addition)
   if (m === 0) {
     const lines: DiffLine[] = linesB.map((text, i) => ({
       type: 'added',
@@ -174,16 +249,9 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
     const splitRows: SplitDiffRow[] = linesB.map((text, i) => ({
       right: { lineNumber: i + 1, text, type: 'added', tokens: [{ text, type: 'added' }] },
     }));
-    return {
-      lines,
-      splitRows,
-      additions: n,
-      deletions: 0,
-      unchanged: 0,
-    };
+    return { lines, splitRows, additions: n, deletions: 0, unchanged: 0 };
   }
 
-  // Handle completely empty new content (pure deletion)
   if (n === 0) {
     const lines: DiffLine[] = linesA.map((text, i) => ({
       type: 'removed',
@@ -194,26 +262,20 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
     const splitRows: SplitDiffRow[] = linesA.map((text, i) => ({
       left: { lineNumber: i + 1, text, type: 'removed', tokens: [{ text, type: 'removed' }] },
     }));
-    return {
-      lines,
-      splitRows,
-      additions: 0,
-      deletions: m,
-      unchanged: 0,
-    };
+    return { lines, splitRows, additions: 0, deletions: m, unchanged: 0 };
   }
 
-  // 1. Prefix trimming: match identical lines at start
+  // 1. Prefix trimming
   let prefix = 0;
   while (prefix < m && prefix < n && linesA[prefix] === linesB[prefix]) {
     prefix++;
   }
 
-  // 2. Suffix trimming: match identical lines at end
+  // 2. Suffix trimming
   let suffix = 0;
   while (
-    suffix < (m - prefix) &&
-    suffix < (n - prefix) &&
+    suffix < m - prefix &&
+    suffix < n - prefix &&
     linesA[m - 1 - suffix] === linesB[n - 1 - suffix]
   ) {
     suffix++;
@@ -255,19 +317,16 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
     });
   }
 
-  // 3. Middle range diffing
+  // 3. Middle range Myers diff (unlimited line count)
   const midA = linesA.slice(prefix, m - suffix);
   const midB = linesB.slice(prefix, n - suffix);
   const midM = midA.length;
   const midN = midB.length;
 
-  let middleLines: DiffLine[] = [];
+  const middleLines: DiffLine[] = [];
   const middleSplitRows: SplitDiffRow[] = [];
 
-  if (midM === 0 && midN === 0) {
-    // Both prefix and suffix covered entire files
-  } else if (midM === 0) {
-    // Pure additions in middle
+  if (midM === 0 && midN > 0) {
     for (let j = 0; j < midN; j++) {
       const text = midB[j];
       const newLineNumber = prefix + j + 1;
@@ -281,8 +340,7 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
         right: { lineNumber: newLineNumber, text, type: 'added', tokens: [{ text, type: 'added' }] },
       });
     }
-  } else if (midN === 0) {
-    // Pure deletions in middle
+  } else if (midN === 0 && midM > 0) {
     for (let i = 0; i < midM; i++) {
       const text = midA[i];
       const oldLineNumber = prefix + i + 1;
@@ -296,67 +354,32 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
         left: { lineNumber: oldLineNumber, text, type: 'removed', tokens: [{ text, type: 'removed' }] },
       });
     }
-  } else {
-    // Bounded LCS on middle range using flat 1D Int32Array
-    const maxMid = 2000;
-    const effA = midA.slice(0, maxMid);
-    const effB = midB.slice(0, maxMid);
-    const effM = effA.length;
-    const effN = effB.length;
-
-    const stride = effN + 1;
-    const dp = new Int32Array((effM + 1) * stride);
-
-    for (let i = 1; i <= effM; i++) {
-      const rowOffset = i * stride;
-      const prevRowOffset = (i - 1) * stride;
-      const valA = effA[i - 1];
-      for (let j = 1; j <= effN; j++) {
-        if (valA === effB[j - 1]) {
-          dp[rowOffset + j] = dp[prevRowOffset + (j - 1)] + 1;
-        } else {
-          const up = dp[prevRowOffset + j];
-          const left = dp[rowOffset + (j - 1)];
-          dp[rowOffset + j] = up > left ? up : left;
-        }
-      }
-    }
-
-    const revMidLines: DiffLine[] = [];
-    let bi = effM;
-    let bj = effN;
-
-    while (bi > 0 || bj > 0) {
-      const rowOffset = bi * stride;
-      const prevRowOffset = (bi - 1) * stride;
-      if (bi > 0 && bj > 0 && effA[bi - 1] === effB[bj - 1]) {
-        revMidLines.push({
+  } else if (midM > 0 && midN > 0) {
+    const ops = myersDiff(midA, midB);
+    for (const op of ops) {
+      if (op.type === 'equal') {
+        const text = midA[op.oldIdx];
+        middleLines.push({
           type: 'unchanged',
-          oldLineNumber: prefix + bi,
-          newLineNumber: prefix + bj,
-          text: effA[bi - 1],
-          tokens: [{ text: effA[bi - 1], type: 'unchanged' }],
+          oldLineNumber: prefix + op.oldIdx + 1,
+          newLineNumber: prefix + op.newIdx + 1,
+          text,
+          tokens: [{ text, type: 'unchanged' }],
         });
-        bi--;
-        bj--;
-      } else if (bj > 0 && (bi === 0 || dp[rowOffset + (bj - 1)] >= dp[prevRowOffset + bj])) {
-        revMidLines.push({
-          type: 'added',
-          newLineNumber: prefix + bj,
-          text: effB[bj - 1],
-        });
-        bj--;
-      } else if (bi > 0 && (bj === 0 || dp[rowOffset + (bj - 1)] < dp[prevRowOffset + bj])) {
-        revMidLines.push({
+      } else if (op.type === 'delete') {
+        middleLines.push({
           type: 'removed',
-          oldLineNumber: prefix + bi,
-          text: effA[bi - 1],
+          oldLineNumber: prefix + op.oldIdx + 1,
+          text: midA[op.oldIdx],
         });
-        bi--;
+      } else {
+        middleLines.push({
+          type: 'added',
+          newLineNumber: prefix + op.newIdx + 1,
+          text: midB[op.newIdx],
+        });
       }
     }
-
-    middleLines = revMidLines.reverse();
 
     // Build paired split rows for middle with intra-line word diffs
     let k = 0;
@@ -386,26 +409,22 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
           });
           k++;
         }
-      } else if (cur.type === 'added') {
+      } else {
         cur.tokens = [{ text: cur.text, type: 'added' }];
         middleSplitRows.push({
           right: { lineNumber: cur.newLineNumber!, text: cur.text, type: 'added', tokens: cur.tokens },
         });
         k++;
-      } else {
-        k++;
       }
     }
   }
 
-  // Combine prefix + middle + suffix
   const allLines = [...prefixLines, ...middleLines, ...suffixLines];
   const allSplitRows = [...prefixSplitRows, ...middleSplitRows, ...suffixSplitRows];
 
   let additions = 0;
   let deletions = 0;
   let unchanged = 0;
-
   for (const l of allLines) {
     if (l.type === 'added') additions++;
     else if (l.type === 'removed') deletions++;
@@ -426,18 +445,16 @@ export function computeLineDiff(oldContent: string, newContent: string): DiffRes
  */
 export function computeProjectFileDiffs(
   oldFiles: ProjectFile[],
-  newFiles: ProjectFile[]
+  newFiles: ProjectFile[],
 ): FileDiffSummary[] {
   const fileMap = new Map<string, { oldFile?: ProjectFile; newFile?: ProjectFile }>();
 
-  // Map old files
   for (const f of oldFiles) {
     fileMap.set(f.id, { oldFile: f });
   }
 
-  // Match or add new files
   for (const f of newFiles) {
-    const existing = fileMap.get(f.id) || Array.from(fileMap.values()).find(v => v.oldFile?.name === f.name);
+    const existing = fileMap.get(f.id) || Array.from(fileMap.values()).find((v) => v.oldFile?.name === f.name);
     if (existing) {
       existing.newFile = f;
     } else {
@@ -475,7 +492,6 @@ export function computeProjectFileDiffs(
     });
   }
 
-  // Sort: Modified first, then Added, then Deleted, then Unchanged
   const order = { modified: 0, added: 1, deleted: 2, unchanged: 3 };
   summaries.sort((a, b) => order[a.status] - order[b.status] || a.fileName.localeCompare(b.fileName));
 

@@ -8,34 +8,204 @@ export interface BibEntry {
   booktitle?: string;
 }
 
+function normalizeBibWhitespace(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function readDelimitedValue(
+  src: string,
+  startIdx: number,
+  openChar: string,
+  closeChar: string,
+): { value: string; nextIdx: number } {
+  let i = startIdx + 1;
+  let depth = 1;
+  const len = src.length;
+
+  while (i < len && depth > 0) {
+    const ch = src[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
+    if (openChar === '"' && closeChar === '"') {
+      if (ch === '{') depth++;
+      else if (ch === '}' && depth > 1) depth--;
+      else if (ch === '"' && depth === 1) {
+        depth = 0;
+        break;
+      }
+    } else {
+      if (ch === openChar) depth++;
+      else if (ch === closeChar) {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    i++;
+  }
+
+  return {
+    value: src.slice(startIdx + 1, i),
+    nextIdx: i < len ? i + 1 : len,
+  };
+}
+
+function skipWhitespaceAndComments(src: string, idx: number): number {
+  let i = idx;
+  const len = src.length;
+  while (i < len) {
+    const ch = src[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      i++;
+    } else if (ch === '%') {
+      while (i < len && src[i] !== '\n') i++;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function readFieldValue(
+  src: string,
+  startIdx: number,
+  macros: Map<string, string>,
+): { value: string; nextIdx: number } {
+  let i = skipWhitespaceAndComments(src, startIdx);
+  const parts: string[] = [];
+  const len = src.length;
+
+  while (i < len) {
+    i = skipWhitespaceAndComments(src, i);
+    const ch = src[i];
+    if (ch === '{') {
+      const res = readDelimitedValue(src, i, '{', '}');
+      parts.push(res.value);
+      i = res.nextIdx;
+    } else if (ch === '"') {
+      const res = readDelimitedValue(src, i, '"', '"');
+      parts.push(res.value);
+      i = res.nextIdx;
+    } else {
+      const tokenStart = i;
+      while (i < len && /[a-zA-Z0-9_:-]/.test(src[i])) i++;
+      const bare = src.slice(tokenStart, i);
+      if (bare) {
+        parts.push(macros.get(bare.toLowerCase()) ?? bare);
+      }
+    }
+
+    i = skipWhitespaceAndComments(src, i);
+    if (i < len && src[i] === '#') {
+      i++;
+      continue;
+    }
+    break;
+  }
+
+  return { value: parts.join(''), nextIdx: i };
+}
+
+function parseFieldsBlock(
+  body: string,
+  macros: Map<string, string>,
+): Record<string, string> {
+  const fields: Record<string, string> = {};
+  let i = 0;
+  const len = body.length;
+
+  while (i < len) {
+    i = skipWhitespaceAndComments(body, i);
+    while (i < len && body[i] === ',') {
+      i = skipWhitespaceAndComments(body, i + 1);
+    }
+    if (i >= len) break;
+
+    const nameStart = i;
+    while (i < len && /[a-zA-Z0-9_-]/.test(body[i])) i++;
+    const fieldName = body.slice(nameStart, i).toLowerCase();
+    i = skipWhitespaceAndComments(body, i);
+
+    if (!fieldName || i >= len || body[i] !== '=') {
+      while (i < len && body[i] !== ',') i++;
+      continue;
+    }
+
+    const { value, nextIdx } = readFieldValue(body, i + 1, macros);
+    fields[fieldName] = normalizeBibWhitespace(value);
+    i = nextIdx;
+  }
+
+  return fields;
+}
+
 /**
- * High-speed BibTeX Parser
- * Parses .bib files into structured citation objects
+ * Brace-depth-aware BibTeX parser.
+ * Handles nested `{...}` inside titles/authors, multi-line fields, `#` concatenation,
+ * `@string` macros, and ignores `@comment` / `@preamble` blocks.
  */
 export function parseBibtex(bibContent: string): BibEntry[] {
+  if (!bibContent) return [];
+
   const entries: BibEntry[] = [];
-  const regex = /@([a-zA-Z]+)\s*\{\s*([^,]+),([\s\S]*?)(?=\n@|\n*$)/g;
-  let match;
+  const macros = new Map<string, string>();
+  const len = bibContent.length;
+  let i = 0;
 
-  while ((match = regex.exec(bibContent)) !== null) {
-    const type = match[1].toLowerCase();
-    const key = match[2].trim();
-    const body = match[3];
+  while (i < len) {
+    const atIdx = bibContent.indexOf('@', i);
+    if (atIdx === -1) break;
 
-    const titleMatch = body.match(/title\s*=\s*[\{"]([^"\}]+)[\}"]/i);
-    const authorMatch = body.match(/author\s*=\s*[\{"]([^"\}]+)[\}"]/i);
-    const yearMatch = body.match(/year\s*=\s*[\{"]?(\d{4})[\}"]?/i);
-    const journalMatch = body.match(/journal\s*=\s*[\{"]([^"\}]+)[\}"]/i);
-    const booktitleMatch = body.match(/booktitle\s*=\s*[\{"]([^"\}]+)[\}"]/i);
+    let cursor = atIdx + 1;
+    while (cursor < len && /[a-zA-Z]/.test(bibContent[cursor])) cursor++;
+    const type = bibContent.slice(atIdx + 1, cursor).toLowerCase();
+    cursor = skipWhitespaceAndComments(bibContent, cursor);
+
+    if (!type || cursor >= len || (bibContent[cursor] !== '{' && bibContent[cursor] !== '(')) {
+      i = atIdx + 1;
+      continue;
+    }
+
+    const openChar = bibContent[cursor];
+    const closeChar = openChar === '{' ? '}' : ')';
+    const { value: rawInner, nextIdx } = readDelimitedValue(
+      bibContent,
+      cursor,
+      openChar,
+      closeChar,
+    );
+    i = nextIdx;
+
+    if (type === 'comment' || type === 'preamble') {
+      continue;
+    }
+
+    if (type === 'string') {
+      const parsedMacros = parseFieldsBlock(rawInner, macros);
+      for (const [k, v] of Object.entries(parsedMacros)) {
+        macros.set(k, v);
+      }
+      continue;
+    }
+
+    const commaIdx = rawInner.indexOf(',');
+    if (commaIdx === -1) continue;
+
+    const key = rawInner.slice(0, commaIdx).trim();
+    if (!key) continue;
+
+    const body = rawInner.slice(commaIdx + 1);
+    const fields = parseFieldsBlock(body, macros);
 
     entries.push({
       key,
       type,
-      title: titleMatch ? titleMatch[1].trim() : 'Untitled Paper',
-      author: authorMatch ? authorMatch[1].trim() : 'Unknown Author',
-      year: yearMatch ? yearMatch[1].trim() : 'n.d.',
-      journal: journalMatch ? journalMatch[1].trim() : undefined,
-      booktitle: booktitleMatch ? booktitleMatch[1].trim() : undefined,
+      title: fields.title || 'Untitled Paper',
+      author: fields.author || 'Unknown Author',
+      year: fields.year || 'n.d.',
+      journal: fields.journal || undefined,
+      booktitle: fields.booktitle || undefined,
     });
   }
 

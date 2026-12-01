@@ -201,14 +201,14 @@ export const EngineWarmupBadge: React.FC<Props> = ({ status, isOffline, compact 
             </div>
 
             <div className="engine-metric-row">
-              <span className="engine-metric-label">CacheStorage (sw.js)</span>
+              <span className="engine-metric-label">Engine Binary (OPFS / CacheStorage)</span>
               <span className={`engine-metric-val ${cacheInfo?.hasWasm ? 'text-emerald-400' : 'text-amber-400'}`}>
                 {cacheInfo?.hasWasm ? 'busytex.wasm (Cached)' : 'Pending Download'}
               </span>
             </div>
 
             <div className="engine-metric-row">
-              <span className="engine-metric-label">IndexedDB (EM_PRELOAD_CACHE)</span>
+              <span className="engine-metric-label">TeX Live Data (OPFS / IndexedDB)</span>
               <span className={`engine-metric-val ${cacheInfo?.hasData ? 'text-emerald-400' : 'text-amber-400'}`}>
                 {cacheInfo?.hasData ? 'texlive-basic.data (Cached)' : 'Pending Download'}
               </span>

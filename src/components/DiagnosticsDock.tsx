@@ -26,21 +26,23 @@ export const DiagnosticsDock: React.FC<Props> = ({
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [activeTab, setActiveTab] = useState<'diagnostics' | 'logs'>('diagnostics');
-  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning'>('all');
+  const [severityFilter, setSeverityFilter] = useState<'all' | 'error' | 'warning' | 'info'>('all');
 
   const errors = diagnostics.filter(d => d.severity === 'error');
   const warnings = diagnostics.filter(d => d.severity === 'warning');
+  const infos = diagnostics.filter(d => d.severity === 'info');
 
   // Auto-expand dock if new errors are introduced
   React.useEffect(() => {
     if (errors.length > 0) {
-      setIsCollapsed(false);
+      queueMicrotask(() => setIsCollapsed(false));
     }
   }, [errors.length]);
 
   const filteredDiagnostics = diagnostics.filter(d => {
     if (severityFilter === 'error') return d.severity === 'error';
     if (severityFilter === 'warning') return d.severity === 'warning';
+    if (severityFilter === 'info') return d.severity === 'info';
     return true;
   });
 
@@ -64,8 +66,17 @@ export const DiagnosticsDock: React.FC<Props> = ({
             }}
           >
             <span style={{ fontWeight: 600 }}>Diagnostics & Suggestions</span>
-            {errors.length > 0 && <span className="badge badge-rose">{errors.length} errors</span>}
-            {warnings.length > 0 && <span className="badge badge-amber">{warnings.length} warnings</span>}
+            {errors.length > 0 && (
+              <span className="badge badge-rose">
+                {errors.length} {errors.length === 1 ? 'error' : 'errors'}
+              </span>
+            )}
+            {warnings.length > 0 && (
+              <span className="badge badge-amber">
+                {warnings.length} {warnings.length === 1 ? 'warning' : 'warnings'}
+              </span>
+            )}
+            {infos.length > 0 && <span className="badge badge-cyan">{infos.length} info</span>}
             {diagnostics.length === 0 && <span className="badge badge-emerald">0 issues</span>}
           </button>
 
@@ -118,6 +129,18 @@ export const DiagnosticsDock: React.FC<Props> = ({
               >
                 Warnings ({warnings.length})
               </button>
+              {infos.length > 0 && (
+                <button
+                  onClick={() => setSeverityFilter('info')}
+                  style={{
+                    ...filterBtnStyle,
+                    backgroundColor: severityFilter === 'info' ? 'var(--bg-surface-2)' : 'transparent',
+                    color: '#38bdf8',
+                  }}
+                >
+                  Info ({infos.length})
+                </button>
+              )}
             </div>
           )}
 

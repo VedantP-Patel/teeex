@@ -76,19 +76,18 @@ export function useTexEngine({
   const [lastCompiledAt, setLastCompiledAt] = useState<number | null>(null);
 
   const filesRef = useRef(files);
-  filesRef.current = files;
-
   const engineRef = useRef(engine);
-  engineRef.current = engine;
-
   const projectIdRef = useRef(projectId);
-  projectIdRef.current = projectId;
-
   const compileModeRef = useRef(compileMode);
-  compileModeRef.current = compileMode;
-
   const citationsRef = useRef(citations);
-  citationsRef.current = citations;
+
+  useEffect(() => {
+    filesRef.current = files;
+    engineRef.current = engine;
+    projectIdRef.current = projectId;
+    compileModeRef.current = compileMode;
+    citationsRef.current = citations;
+  }, [files, engine, projectId, compileMode, citations]);
 
   const acceptedRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -179,14 +178,14 @@ export function useTexEngine({
 
   const effectiveDebounceMs = useMemo(() => {
     if (debounceMs !== undefined) return debounceMs;
-    const totalChars = filesRef.current.reduce(
+    const totalChars = files.reduce(
       (acc, f) => acc + (f.content ? f.content.length : 0),
       0
     );
     if (totalChars < 5000) return 250;
     if (totalChars < 25000) return 380;
     return 500;
-  }, [debounceMs, fingerprint]);
+  }, [debounceMs, files]);
 
   const isInitialMount = useRef(true);
 

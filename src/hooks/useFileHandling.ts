@@ -27,7 +27,10 @@ declare global {
  */
 export function useFileHandling(onFileOpen?: (file: LaunchedFile) => void) {
   const onFileOpenRef = useRef(onFileOpen);
-  onFileOpenRef.current = onFileOpen;
+
+  useEffect(() => {
+    onFileOpenRef.current = onFileOpen;
+  }, [onFileOpen]);
 
   useEffect(() => {
     if (!('launchQueue' in window) || !window.launchQueue) {

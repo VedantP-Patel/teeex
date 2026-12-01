@@ -276,7 +276,7 @@ export const AuthPortal: React.FC<Props> = ({ onAuthSuccess }) => {
           {isCloud && activeTab === 'signin' && (
             <form onSubmit={handleSignIn} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div>
-                <label style={labelStyle}>EMAIL ADDRESS</label>
+                <label style={labelStyle} htmlFor="signin-email">EMAIL ADDRESS</label>
                 <div style={inputWrapperStyle}>
                   <Mail size={15} color="var(--text-muted, #94a3b8)" style={{ marginLeft: 12, flexShrink: 0 }} />
                   <input
@@ -297,7 +297,7 @@ export const AuthPortal: React.FC<Props> = ({ onAuthSuccess }) => {
 
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <label style={{ ...labelStyle, marginBottom: 0 }}>PASSWORD</label>
+                  <label style={{ ...labelStyle, marginBottom: 0 }} htmlFor="signin-password">PASSWORD</label>
                   <button
                     type="button"
                     onClick={() => { setActiveTab('forgot'); setErrorMessage(null); setSuccessMessage(null); }}
@@ -371,7 +371,7 @@ export const AuthPortal: React.FC<Props> = ({ onAuthSuccess }) => {
           {isCloud && activeTab === 'signup' && (
             <form onSubmit={handleSignUp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
-                <label style={labelStyle}>FULL NAME / ACADEMIC TITLE</label>
+                <label style={labelStyle} htmlFor="signup-name">FULL NAME / ACADEMIC TITLE</label>
                 <div style={inputWrapperStyle}>
                   <User size={15} color="var(--text-muted, #94a3b8)" style={{ marginLeft: 12 }} />
                   <input

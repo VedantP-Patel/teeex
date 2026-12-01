@@ -12,7 +12,10 @@ describe('TeXCat Desk Companion (useDeskPet & DeskPet)', () => {
   let currentHook: UseDeskPetReturn;
 
   function TestHookComponent({ options }: { options?: UseDeskPetOptions }) {
-    currentHook = useDeskPet(options);
+    const result = useDeskPet(options);
+    React.useEffect(() => {
+      currentHook = result;
+    });
     return null;
   }
 

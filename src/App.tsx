@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
 import { UploadCloud, Loader2, AlertCircle } from 'lucide-react';
 import { AuthPortal } from './components/AuthPortal';
 import { Navbar } from './components/Navbar';
@@ -24,8 +24,8 @@ import type {
 } from './types/latex';
 import { useLatexParser } from './hooks/useLatexParser';
 import { exportProjectAsZip } from './services/zipExporter';
-import { useDeskPet } from './hooks/useDeskPet';
-import { DeskPet } from './components/DeskPet';
+
+const LazyDeskPetContainer = lazy(() => import('./components/deskPet/DeskPetContainer'));
 import { isSupabaseConnected } from './services/supabaseClient';
 import { getStoredSession, signOutUser, verifyActiveSupabaseSession } from './services/authService';
 import {
@@ -180,7 +180,9 @@ export function App() {
     handleRejectTrackedChange,
     isCloudConnected,
   } = collaboration;
-  providerRef.current = provider;
+  useEffect(() => {
+    providerRef.current = provider;
+  }, [provider]);
 
   // Checkpoints & Git version control hook — decoupled from keystroke updates
   const checkpointsManager = useProjectCheckpoints({
@@ -320,8 +322,11 @@ export function App() {
     )
   );
 
-  // Layout split resizer
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  // Layout split resizer (auto-collapse sidebar below tablet width)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() =>
+    typeof window === 'undefined' ? true : window.innerWidth >= 768
+  );
+  const [mobilePane, setMobilePane] = useState<'editor' | 'preview'>('editor');
   const {
     splitPercent,
     isDraggingSplit,
@@ -343,7 +348,30 @@ export function App() {
     }, 450);
   }, []);
 
+  const [isDeskPetEnabled, setIsDeskPetEnabled] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage?.getItem('teeex_desk_pet_enabled') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [mountDeskPet, setMountDeskPet] = useState<boolean>(isDeskPetEnabled);
+
+  const toggleDeskPet = useCallback(() => {
+    setIsDeskPetEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem('teeex_desk_pet_enabled', next ? 'true' : 'false');
+      } catch {
+        // Ignore storage error
+      }
+      if (next) setMountDeskPet(true);
+      return next;
+    });
+  }, []);
+
   const deskPetCursorContext = useMemo(() => {
+    if (!isDeskPetEnabled) return 'text' as const;
     if (activeFile.name.toLowerCase().endsWith('.bib')) return 'bib' as const;
     const line = activeCursorLine ?? 1;
     const inMath = parsedDoc.mathBlocks.some(block => {
@@ -358,16 +386,7 @@ export function App() {
       return 'preamble' as const;
     }
     return 'text' as const;
-  }, [activeFile.name, activeCursorLine, parsedDoc.mathBlocks, parsedDoc.sections]);
-
-  const deskPet = useDeskPet({
-    compileStatus: compileState.status,
-    lastCompiledAt: texEngineView.lastCompiledAt,
-    errorCount: compileState.errorCount,
-    warningCount: compileState.warningCount,
-    isTypingActive,
-    cursorContext: deskPetCursorContext,
-  });
+  }, [isDeskPetEnabled, activeFile.name, activeCursorLine, parsedDoc.mathBlocks, parsedDoc.sections]);
 
   // Debounced Word Count
   const [wordCount, setWordCount] = useState(0);
@@ -673,8 +692,8 @@ export function App() {
           currentRole={currentRole}
           isEncrypted={!!activeProject?.isEncrypted}
           isOffline={isOffline}
-          isDeskPetEnabled={deskPet.isEnabled}
-          onToggleDeskPet={deskPet.toggleEnabled}
+          isDeskPetEnabled={isDeskPetEnabled}
+          onToggleDeskPet={toggleDeskPet}
           engineStatus={texEngineView.status}
         />
 
@@ -714,11 +733,34 @@ export function App() {
             />
           </div>
 
-          <div style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
-            <div
-              id="workspace-editor-pane"
-              style={{ width: `${splitPercent}%`, height: '100%', display: 'flex', flexDirection: 'column' }}
-            >
+          <div className="workspace-main-area" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+            <div className="mobile-pane-switcher" role="tablist" aria-label="Workspace View Switcher">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'editor'}
+                className={`mobile-pane-tab ${mobilePane === 'editor' ? 'is-active' : ''}`}
+                onClick={() => setMobilePane('editor')}
+              >
+                Code Editor
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobilePane === 'preview'}
+                className={`mobile-pane-tab ${mobilePane === 'preview' ? 'is-active' : ''}`}
+                onClick={() => setMobilePane('preview')}
+              >
+                PDF Preview
+              </button>
+            </div>
+
+            <div className="workspace-split-row" style={{ flex: 1, display: 'flex', overflow: 'hidden', position: 'relative' }}>
+              <div
+                id="workspace-editor-pane"
+                className={mobilePane === 'editor' ? 'mobile-pane-visible' : 'mobile-pane-hidden'}
+                style={{ width: `${splitPercent}%`, height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}
+              >
               <Editor
                 code={activeFile.content}
                 fileName={activeFile.name}
@@ -778,11 +820,13 @@ export function App() {
 
             <div
               id="workspace-preview-pane"
+              className={mobilePane === 'preview' ? 'mobile-pane-visible' : 'mobile-pane-hidden'}
               style={{
                 width: `${100 - splitPercent}%`,
                 height: '100%',
                 display: 'flex',
                 flexDirection: 'column',
+                minWidth: 0,
                 backgroundColor: 'var(--bg-app)',
               }}
             >
@@ -805,6 +849,7 @@ export function App() {
                 onJumpToLine={setTargetLine}
               />
             </div>
+            </div>
           </div>
         </div>
 
@@ -815,22 +860,31 @@ export function App() {
           rawLogs={compileState.rawLogs}
         />
 
-        {(deskPet.isEnabled || deskPet.isExiting) && (
-          <DeskPet
-            {...deskPet}
-            dockCollapsed={diagnostics.length === 0}
-            onToggleEnabled={deskPet.toggleEnabled}
-            onInsertFormula={(formula) => {
-              handleInsertCode(`$${formula}$`);
-              setToast(`Inserted $${formula}$ from TeXCat dream!`);
-            }}
-            onJumpToFirstError={() => {
-              const firstErr = diagnostics.find(d => d.severity === 'error') ?? diagnostics[0];
-              if (firstErr?.line) {
-                setTargetLine(firstErr.line);
-              }
-            }}
-          />
+        {mountDeskPet && (
+          <Suspense fallback={null}>
+            <LazyDeskPetContainer
+              externalEnabled={isDeskPetEnabled}
+              compileStatus={compileState.status}
+              lastCompiledAt={texEngineView.lastCompiledAt}
+              errorCount={compileState.errorCount}
+              warningCount={compileState.warningCount}
+              isTypingActive={isTypingActive}
+              cursorContext={deskPetCursorContext}
+              dockCollapsed={diagnostics.length === 0}
+              onToggleEnabled={toggleDeskPet}
+              onInsertFormula={(formula) => {
+                handleInsertCode(`$${formula}$`);
+                setToast(`Inserted $${formula}$ from TeXCat dream!`);
+              }}
+              onJumpToFirstError={() => {
+                const firstErr = diagnostics.find(d => d.severity === 'error') ?? diagnostics[0];
+                if (firstErr?.line) {
+                  setTargetLine(firstErr.line);
+                }
+              }}
+              onFullyExited={() => setMountDeskPet(false)}
+            />
+          </Suspense>
         )}
 
         {toast && (
@@ -973,8 +1027,8 @@ export function App() {
         onForwardSync={() => {
           if (activeCursorLine) setForwardTargetLine({ line: activeCursorLine, nonce: Date.now() });
         }}
-        isDeskPetEnabled={deskPet.isEnabled}
-        onToggleDeskPet={deskPet.toggleEnabled}
+        isDeskPetEnabled={isDeskPetEnabled}
+        onToggleDeskPet={toggleDeskPet}
       />
     </>
   );

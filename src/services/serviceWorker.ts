@@ -124,14 +124,21 @@ export async function checkEngineCacheStatus(): Promise<EngineCacheStatus> {
     }
 
     const cache = await caches.open(ENGINE_CACHE_NAME);
-    const wasmMatch = await cache.match('/core/busytex/busytex.wasm');
-    const dataMatch = await cache.match('/core/busytex/texlive-basic.data');
+    const wasmMatch =
+      (await cache.match('/core/busytex/busytex.wasm')) ||
+      (await cache.match('/core/busytex/chunks/busytex.wasm.part-00'));
+    const dataMatch =
+      (await cache.match('/core/busytex/texlive-basic.data')) ||
+      (await cache.match('/core/busytex/chunks/texlive-basic.data.part-00'));
 
-    // Also check Emscripten's built-in IndexedDB package cache (EM_PRELOAD_CACHE)
-    const idbDataCached = await checkEmscriptenIdbCache();
+    // Also check Emscripten's built-in IndexedDB package cache and OPFS (`teeex-engine`)
+    const [idbDataCached, opfs] = await Promise.all([
+      checkEmscriptenIdbCache(),
+      checkOpfsEngineCache(),
+    ]);
 
-    const hasWasm = Boolean(wasmMatch);
-    const hasData = Boolean(dataMatch || idbDataCached);
+    const hasWasm = Boolean(wasmMatch || opfs.hasWasm);
+    const hasData = Boolean(dataMatch || idbDataCached || opfs.hasData);
     const isEngineCached = hasWasm && hasData;
 
     return {
@@ -141,11 +148,50 @@ export async function checkEngineCacheStatus(): Promise<EngineCacheStatus> {
       hasWasm,
       hasData,
       persistedStorage,
-      cachedBytes,
+      cachedBytes: cachedBytes || opfs.opfsBytes,
     };
   } catch (err) {
     console.warn('[ServiceWorker] Cache inspection notice:', err);
     return { ...fallback, isSupported: true };
+  }
+}
+
+async function checkOpfsEngineCache(): Promise<{
+  hasWasm: boolean;
+  hasData: boolean;
+  opfsBytes: number;
+}> {
+  const empty = { hasWasm: false, hasData: false, opfsBytes: 0 };
+  if (typeof navigator === 'undefined' || !navigator.storage?.getDirectory) {
+    return empty;
+  }
+  try {
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle('teeex-engine', { create: false });
+    let hasWasm = false;
+    let hasData = false;
+    let opfsBytes = 0;
+
+    for (const [name, kind] of [
+      ['busytex.wasm', 'wasm'],
+      ['texlive-basic.data', 'data'],
+    ] as const) {
+      try {
+        const fh = await dir.getFileHandle(name, { create: false });
+        const file = await fh.getFile();
+        if (file.size > 0) {
+          opfsBytes += file.size;
+          if (kind === 'wasm') hasWasm = true;
+          else hasData = true;
+        }
+      } catch {
+        // File not stored in OPFS yet
+      }
+    }
+
+    return { hasWasm, hasData, opfsBytes };
+  } catch {
+    return empty;
   }
 }
 

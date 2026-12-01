@@ -3,8 +3,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { Project, ProjectFile } from '../../src/types/latex';
 import {
   saveProjects,
-  getAllProjectsRaw,
-  createProject,
 } from '../../src/services/projectsService';
 import {
   saveProjectCheckpoints,
@@ -16,8 +14,6 @@ import {
 import {
   saveCheckpointsOffline,
   loadCheckpointsOffline,
-  saveProjectOffline,
-  loadProjectOffline,
   requestDurableStorage,
   getStorageEstimate,
 } from '../../src/services/offlineStorageService';

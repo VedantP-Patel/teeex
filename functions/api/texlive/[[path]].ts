@@ -293,6 +293,8 @@ export const onRequest: PagesFunction = async (context) => {
     if (
       trimmed.includes('/api/texlive') ||
       trimmed.includes('teeex.pages.dev') ||
+      trimmed.includes('.up.railway.app') ||
+      trimmed.includes('your-texlive-service') ||
       trimmed.includes('127.0.0.1') ||
       trimmed.includes('localhost')
     ) {
@@ -314,7 +316,7 @@ export const onRequest: PagesFunction = async (context) => {
     const upstreamUrl = `${base}/${subpath}`;
     try {
       const upstreamRes = await fetch(upstreamUrl, {
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(4000),
         headers: {
           'User-Agent': 'Teeex-Edge-Proxy/2.0',
           'Accept': '*/*',
@@ -351,11 +353,12 @@ export const onRequest: PagesFunction = async (context) => {
     }
   }
 
-  // Cap 404 cache TTL to 60 seconds with no-cache to avoid 24-hour edge poisoning
+  // Cache negative responses briefly (1h for missing font metrics, 60s otherwise)
+  const missTtl = subpath.endsWith('.vf') || subpath.endsWith('.tfm') ? 3600 : 60;
   const notFoundRes = new Response('Not Found', {
     status: 404,
     headers: {
-      'Cache-Control': 'public, max-age=60, no-cache',
+      'Cache-Control': `public, max-age=${missTtl}`,
       'Access-Control-Allow-Origin': '*',
     },
   });

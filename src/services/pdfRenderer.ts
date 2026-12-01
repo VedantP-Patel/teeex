@@ -4,6 +4,7 @@
 
 import {
   GlobalWorkerOptions,
+  PDFWorker,
   PixelsPerInch,
   RenderingCancelledException,
   TextLayer,
@@ -20,6 +21,17 @@ GlobalWorkerOptions.workerSrc = workerUrl;
 const CMAP_URL = '/pdfjs/cmaps/';
 const STANDARD_FONT_URL = '/pdfjs/standard_fonts/';
 
+let sharedPdfWorker: PDFWorker | null = null;
+function getSharedPdfWorker(): PDFWorker | undefined {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') {
+    return undefined;
+  }
+  if (!sharedPdfWorker || sharedPdfWorker.destroyed) {
+    sharedPdfWorker = new PDFWorker();
+  }
+  return sharedPdfWorker;
+}
+
 let isPrewarmed = false;
 export function prewarmPdfRenderer(): void {
   if (isPrewarmed || typeof window === 'undefined') return;
@@ -30,6 +42,7 @@ export function prewarmPdfRenderer(): void {
       cMapUrl: CMAP_URL,
       cMapPacked: true,
       standardFontDataUrl: STANDARD_FONT_URL,
+      worker: getSharedPdfWorker(),
     });
     dummyTask.promise.catch(() => { });
     dummyTask.destroy().catch(() => { });
@@ -199,6 +212,7 @@ export class PdfDocument {
       cMapUrl: CMAP_URL,
       cMapPacked: true,
       standardFontDataUrl: STANDARD_FONT_URL,
+      worker: getSharedPdfWorker(),
     });
 
     const doc = await loadingTask.promise;

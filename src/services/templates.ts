@@ -36,11 +36,13 @@ We evaluated our framework against synthetic GHZ and W-states across system size
 
 \\begin{table}[htbp]
 \\centering
-\\caption{Reconstruction Fidelity and Execution Latency Across Quantum State Families}
+\\small
+\\setlength{\\tabcolsep}{3.5pt}
+\\caption{Reconstruction Fidelity and Latency Across Quantum States}
 \\label{tab:fidelity}
 \\begin{tabular}{l c c c}
 \\hline
-Quantum State & Qubits ($N$) & Fidelity (\\%) & Runtime (ms) \\\\
+State & $N$ & Fidelity (\\%) & Time (ms) \\\\
 \\hline
 GHZ State & 4 & 99.82 & 14.2 \\\\
 W-State & 6 & 99.45 & 28.6 \\\\
@@ -94,11 +96,13 @@ We evaluated our framework against synthetic GHZ and W-states across system size
 
 \\begin{table}[htbp]
 \\centering
-\\caption{Reconstruction Fidelity and Execution Latency Across Quantum State Families}
+\\small
+\\setlength{\\tabcolsep}{3.5pt}
+\\caption{Reconstruction Fidelity and Latency Across Quantum States}
 \\label{tab:fidelity}
 \\begin{tabular}{l c c c}
 \\hline
-Quantum State & Qubits ($N$) & Fidelity (\\%) & Runtime (ms) \\\\
+State & $N$ & Fidelity (\\%) & Time (ms) \\\\
 \\hline
 GHZ State & 4 & 99.82 & 14.2 \\\\
 W-State & 6 & 99.45 & 28.6 \\\\
@@ -126,6 +130,35 @@ const REFERENCES_BIB = `@article{thorne2025quantum,
   year={2025}
 }`;
 
+const NATURE_PAPER_TEX = `\\documentclass[11pt]{article}
+\\usepackage[margin=1in]{geometry}
+\\usepackage{amsmath,amssymb}
+\\usepackage{graphicx}
+\\usepackage{booktabs}
+
+\\title{Scalable Attention Architectures for Quantum State Tomography}
+\\author{E. Rostova$^{1}$, M. Chen$^{1}$, and A. Thorne$^{2}$}
+\\date{\\today}
+
+\\begin{document}
+
+\\maketitle
+
+\\begin{abstract}
+Rapid characterization of multi-qubit processors remains a bottleneck for fault-tolerant quantum hardware. Here we report an attention-guided estimator that reconstructs entangled density matrices with high fidelity in polynomial time.
+\\end{abstract}
+
+\\section*{Introduction}
+Full quantum state tomography scales exponentially with qubit count $N$. By modeling measurement correlations directly in latent space, our framework avoids full state-vector storage while preserving physical positivity constraints \\cite{thorne2025quantum}.
+
+\\section*{Results}
+Across GHZ and cluster benchmark states up to $N = 12$ qubits, the estimator achieves $99.4\\%$ mean fidelity while reducing reconstruction runtime by an order of magnitude compared with maximum likelihood solvers.
+
+\\bibliographystyle{plain}
+\\bibliography{references}
+
+\\end{document}`;
+
 const ACADEMIC_CV_TEX = `\\documentclass{article}
 \\usepackage{amsmath}
 
@@ -146,8 +179,8 @@ const ACADEMIC_CV_TEX = `\\documentclass{article}
 
 \\section{Selected Publications}
 \\begin{enumerate}
-\\item \\textbf{J. Vance}, E. Rostova, \`\`Fault-tolerant topological quantum error correction on non-Abelian anyon lattices,\'\' \\textit{Nature Physics}, vol. 22, pp. 412--420, 2026.
-\\item \\textbf{J. Vance}, M. Chen, \`\`Polynomial-time Hamiltonian simulation with quantum walks,\'\' \\textit{Physical Review X}, vol. 15, no. 2, 2025.
+\\item \\textbf{J. Vance}, E. Rostova, \`\`Fault-tolerant topological quantum error correction on non-Abelian anyon lattices,'' \\textit{Nature Physics}, vol. 22, pp. 412--420, 2026.
+\\item \\textbf{J. Vance}, M. Chen, \`\`Polynomial-time Hamiltonian simulation with quantum walks,'' \\textit{Physical Review X}, vol. 15, no. 2, 2025.
 \\end{enumerate}
 
 \\section{Honors \\& Awards}
@@ -203,6 +236,28 @@ export const STARTER_TEMPLATES: Template[] = [
         content: REFERENCES_BIB,
       }
     ]
+  },
+  {
+    id: 'nature-article',
+    name: 'Nature Research Article',
+    category: 'Academic Paper',
+    description: 'Clean single-column Nature-style manuscript with unnumbered section headers and abstract.',
+    badge: 'Nature Style',
+    files: [
+      {
+        id: 'main.tex',
+        name: 'main.tex',
+        type: 'tex',
+        isEntry: true,
+        content: NATURE_PAPER_TEX,
+      },
+      {
+        id: 'references.bib',
+        name: 'references.bib',
+        type: 'bib',
+        content: REFERENCES_BIB,
+      },
+    ],
   },
   {
     id: 'academic-cv',

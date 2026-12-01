@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import {
   openWorkspace,
   compileAndWaitForPreview,
-  setEditorContent,
 } from './fixtures';
 
 const MULTI_PAGE_SOURCE = String.raw`\documentclass[10pt]{article}

@@ -48,6 +48,10 @@ export class SupabaseYjsProvider {
   private lastSavedStateVector = '';
   private cloudStateVersion = 1;
   private onDocSaveCallback?: (files: ProjectFile[]) => void;
+  private hasReceivedRemoteSync = false;
+  private p2pSocket: WebSocket | null = null;
+  private rtcPeers: Map<string, { pc: RTCPeerConnection; dc: RTCDataChannel | null }> = new Map();
+  private initSeedTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     projectId: string,
@@ -122,6 +126,11 @@ export class SupabaseYjsProvider {
     // 5. Initialize Supabase Realtime transport (cross-machine / cloud)
     this.initSupabaseRealtime();
 
+    // 5b. Serverless $0 WebRTC P2P fallback when sharing without Supabase
+    if (!getSupabaseClient(this.shareToken) && this.shareToken) {
+      this.initServerlessP2P();
+    }
+
     // 6. Broadcast initial sync step 1
     this.sendSyncStep1();
   }
@@ -135,38 +144,41 @@ export class SupabaseYjsProvider {
   }
 
   public initFiles(files: ProjectFile[]) {
-    let hasContent = false;
-    for (const key of this.ydoc.share.keys()) {
-      if (key.startsWith('file:') && this.ydoc.getText(key).length > 0) {
-        hasContent = true;
-        break;
-      }
-    }
-    if (hasContent) return;
+    if (this.hasSeededOrContent()) return;
 
-    // Owners seed immediately. Collaborators wait 300ms for peer/cloud sync; if still empty, seed fallback.
+    // Owners seed immediately via idempotent CRDT meta guard.
+    // Non-owner collaborators wait for remote sync-step-2/update (up to 1200ms fallback)
+    // and re-check the replicated `__teeex_meta.seeded` flag so concurrent peers never double-insert.
     if (this.selfUser.role === 'owner' || !this.selfUser.role) {
       this.doSeedFiles(files);
     } else {
-      setTimeout(() => {
-        if (!this.isDestroyed) {
-          let populated = false;
-          for (const key of this.ydoc.share.keys()) {
-            if (key.startsWith('file:') && this.ydoc.getText(key).length > 0) {
-              populated = true;
-              break;
-            }
-          }
-          if (!populated) {
-            this.doSeedFiles(files);
-          }
+      if (this.initSeedTimer) clearTimeout(this.initSeedTimer);
+      this.initSeedTimer = setTimeout(() => {
+        this.initSeedTimer = null;
+        if (!this.isDestroyed && !this.hasReceivedRemoteSync && !this.hasSeededOrContent()) {
+          this.doSeedFiles(files);
         }
-      }, 300);
+      }, 1200);
     }
+  }
+
+  private hasSeededOrContent(): boolean {
+    if (this.ydoc.getMap<boolean>('__teeex_meta').get('seeded') === true) {
+      return true;
+    }
+    for (const key of this.ydoc.share.keys()) {
+      if (key.startsWith('file:') && this.ydoc.getText(key).length > 0) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private doSeedFiles(files: ProjectFile[]) {
     this.ydoc.transact(() => {
+      const meta = this.ydoc.getMap<boolean>('__teeex_meta');
+      if (meta.get('seeded') === true) return;
+      meta.set('seeded', true);
       for (const file of files) {
         const ytext = this.getText(file.id);
         if (ytext.length === 0 && file.content) {
@@ -213,6 +225,15 @@ export class SupabaseYjsProvider {
 
     try {
       const channelName = `teeex:collab:${this.projectId}`;
+      // Remove any stale channel with the same topic on the cached SupabaseClient
+      // so `.on(...)` never throws "cannot add callbacks after subscribe()".
+      const existingChannels = typeof supabase.getChannels === 'function' ? supabase.getChannels() : [];
+      for (const ch of existingChannels) {
+        if (ch.topic === `realtime:${channelName}` || ch.topic === channelName) {
+          void supabase.removeChannel(ch);
+        }
+      }
+
       this.supabaseChannel = supabase.channel(channelName, {
         config: {
           broadcast: { self: false },
@@ -269,6 +290,111 @@ export class SupabaseYjsProvider {
   // Message Handling & Binary Chunking
   // ============================================================================
 
+  private initServerlessP2P() {
+    if (typeof WebSocket === 'undefined' || typeof RTCPeerConnection === 'undefined') return;
+    const relayUrl =
+      (typeof import.meta !== 'undefined' && import.meta.env?.VITE_P2P_SIGNALING_URL) ||
+      'wss://relay.damus.io';
+    const topic = `teeex-p2p-${this.projectId}`;
+
+    try {
+      const ws = new WebSocket(relayUrl);
+      this.p2pSocket = ws;
+
+      const sendSignal = (payload: Record<string, unknown>) => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        const msg = JSON.stringify({
+          ...payload,
+          room: topic,
+          from: this.selfUser.id,
+        });
+        ws.send(JSON.stringify(['EVENT', { kind: 29292, tags: [['t', topic]], content: msg, created_at: Math.floor(Date.now() / 1000) }]));
+      };
+
+      const createPeer = (peerId: string, initiator: boolean) => {
+        if (this.rtcPeers.has(peerId) || this.isDestroyed) return;
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+        });
+        const entry: { pc: RTCPeerConnection; dc: RTCDataChannel | null } = { pc, dc: null };
+        this.rtcPeers.set(peerId, entry);
+
+        const attachChannel = (dc: RTCDataChannel) => {
+          entry.dc = dc;
+          dc.onopen = () => {
+            const sv = Y.encodeStateVector(this.ydoc);
+            dc.send(JSON.stringify({ type: 'sync-step-1', senderId: this.selfUser.id, data: buffer.toBase64(sv) }));
+          };
+          dc.onmessage = (ev) => {
+            try {
+              this.handleWireMessage(JSON.parse(String(ev.data)) as YjsWireMessage);
+            } catch { /* ignore malformed peer msg */ }
+          };
+        };
+
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            sendSignal({ signalType: 'ice', to: peerId, candidate: ev.candidate });
+          }
+        };
+
+        if (initiator) {
+          attachChannel(pc.createDataChannel('teeex-yjs'));
+          void pc.createOffer().then(async (offer) => {
+            await pc.setLocalDescription(offer);
+            sendSignal({ signalType: 'offer', to: peerId, sdp: offer });
+          }).catch(() => {});
+        } else {
+          pc.ondatachannel = (ev) => attachChannel(ev.channel);
+        }
+      };
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify(['REQ', `sub-${topic}`, { kinds: [29292], '#t': [topic], limit: 0 }]));
+        sendSignal({ signalType: 'hello' });
+      };
+
+      ws.onmessage = async (ev) => {
+        try {
+          const parsed = JSON.parse(String(ev.data)) as unknown[];
+          if (!Array.isArray(parsed) || parsed[0] !== 'EVENT') return;
+          const eventObj = parsed[2] as { content?: string } | undefined;
+          if (!eventObj?.content) return;
+          const sig = JSON.parse(eventObj.content) as Record<string, any>;
+          if (sig.room !== topic || !sig.from || sig.from === this.selfUser.id) return;
+          if (sig.to && sig.to !== this.selfUser.id) return;
+
+          if (sig.signalType === 'hello') {
+            createPeer(sig.from, this.selfUser.id < sig.from);
+          } else if (sig.signalType === 'offer' && sig.sdp) {
+            createPeer(sig.from, false);
+            const entry = this.rtcPeers.get(sig.from);
+            if (entry) {
+              await entry.pc.setRemoteDescription(sig.sdp);
+              const answer = await entry.pc.createAnswer();
+              await entry.pc.setLocalDescription(answer);
+              sendSignal({ signalType: 'answer', to: sig.from, sdp: answer });
+            }
+          } else if (sig.signalType === 'answer' && sig.sdp) {
+            const entry = this.rtcPeers.get(sig.from);
+            if (entry && entry.pc.signalingState === 'have-local-offer') {
+              await entry.pc.setRemoteDescription(sig.sdp);
+            }
+          } else if (sig.signalType === 'ice' && sig.candidate) {
+            const entry = this.rtcPeers.get(sig.from);
+            if (entry) {
+              await entry.pc.addIceCandidate(sig.candidate).catch(() => {});
+            }
+          }
+        } catch {
+          // Ignore malformed relay frames
+        }
+      };
+    } catch {
+      // Non-fatal: BroadcastChannel & optional Supabase remain active
+    }
+  }
+
   private sendWireMessage(msg: YjsWireMessage) {
     if (this.isDestroyed) return;
 
@@ -276,6 +402,18 @@ export class SupabaseYjsProvider {
     try {
       this.localBroadcast?.postMessage(msg);
     } catch { }
+
+    // 1b. Post to any open serverless WebRTC P2P data channels
+    if (this.rtcPeers.size > 0) {
+      const serialized = JSON.stringify(msg);
+      for (const peer of this.rtcPeers.values()) {
+        if (peer.dc?.readyState === 'open') {
+          try {
+            peer.dc.send(serialized);
+          } catch { }
+        }
+      }
+    }
 
     // 2. Post to Supabase Realtime Broadcast (for remote peers)
     if (this.supabaseChannel) {
@@ -367,6 +505,11 @@ export class SupabaseYjsProvider {
       case 'update': {
         if (!msg.data) return;
         try {
+          this.hasReceivedRemoteSync = true;
+          if (this.initSeedTimer) {
+            clearTimeout(this.initSeedTimer);
+            this.initSeedTimer = null;
+          }
           const update = buffer.fromBase64(msg.data);
           Y.applyUpdate(this.ydoc, update, this);
         } catch (err) {
@@ -614,6 +757,23 @@ export class SupabaseYjsProvider {
 
       const snapshot = buffer.toBase64(Y.encodeStateAsUpdate(this.ydoc));
 
+      if (!uid && this.shareToken) {
+        const { data: nextVersion, error: rpcError } = await supabase.rpc('upsert_shared_crdt_state', {
+          p_project_id: this.projectId,
+          p_token: this.shareToken,
+          p_snapshot: snapshot,
+          p_state_vector: stateVector,
+        });
+        if (!rpcError) {
+          this.lastSavedStateVector = stateVector;
+          if (typeof nextVersion === 'number') {
+            this.cloudStateVersion = nextVersion;
+          }
+          return;
+        }
+        if (rpcError.code !== 'PGRST202') return;
+      }
+
       const { error } = await supabase.from('project_crdt_states').upsert(
         {
           project_id: this.projectId,
@@ -633,15 +793,35 @@ export class SupabaseYjsProvider {
   }
 
   public async loadSnapshotFromCloud(): Promise<boolean> {
+    if (!this.projectId) return false;
     const supabase = getSupabaseClient(this.shareToken);
     if (!supabase) return false;
 
     try {
-      const { data, error } = await supabase
-        .from('project_crdt_states')
-        .select('snapshot, state_vector, state_version')
-        .eq('project_id', this.projectId)
-        .maybeSingle();
+      const uid = await getAuthUid();
+      if (!uid && !this.shareToken) return false;
+
+      let data: { snapshot?: string; state_vector?: string; state_version?: number } | null = null;
+      let error: { code?: string; message?: string } | null = null;
+
+      if (!uid && this.shareToken) {
+        const rpcRes = await supabase.rpc('get_shared_crdt_state', {
+          p_project_id: this.projectId,
+          p_token: this.shareToken,
+        });
+        data = Array.isArray(rpcRes.data) ? (rpcRes.data[0] ?? null) : rpcRes.data;
+        error = rpcRes.error;
+      }
+
+      if (uid || (!uid && this.shareToken && error?.code === 'PGRST202')) {
+        const tableRes = await supabase
+          .from('project_crdt_states')
+          .select('snapshot, state_vector, state_version')
+          .eq('project_id', this.projectId)
+          .maybeSingle();
+        data = tableRes.data;
+        error = tableRes.error;
+      }
 
       if (!error && data && data.snapshot) {
         const update = buffer.fromBase64(data.snapshot);
@@ -681,6 +861,21 @@ export class SupabaseYjsProvider {
       clearTimeout(this.idleCompactionTimer);
       this.idleCompactionTimer = null;
     }
+    if (this.initSeedTimer) {
+      clearTimeout(this.initSeedTimer);
+      this.initSeedTimer = null;
+    }
+
+    try {
+      this.p2pSocket?.close();
+      this.p2pSocket = null;
+    } catch { }
+
+    for (const peer of this.rtcPeers.values()) {
+      try { peer.dc?.close(); } catch { }
+      try { peer.pc.close(); } catch { }
+    }
+    this.rtcPeers.clear();
 
     try {
       this.awareness.destroy();
@@ -692,7 +887,10 @@ export class SupabaseYjsProvider {
 
     try {
       if (this.supabaseChannel) {
-        this.supabaseChannel.unsubscribe();
+        const channel = this.supabaseChannel;
+        this.supabaseChannel = null;
+        channel.unsubscribe();
+        getSupabaseClient(this.shareToken)?.removeChannel(channel);
       }
     } catch { }
 

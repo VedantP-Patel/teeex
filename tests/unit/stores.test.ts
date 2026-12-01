@@ -5,7 +5,6 @@ import { editorStore, setEditorSettings, triggerSyncTexPulse } from '../../src/s
 import { compilerStore, setCompilerState } from '../../src/stores/compilerStore';
 import {
   projectStore,
-  setProjects,
   setActiveProjectId,
   setFiles,
   setActiveFileId,

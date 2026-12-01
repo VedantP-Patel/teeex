@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, beforeEach } from 'vitest';
-import type { Project, ProjectFile } from '../../src/types/latex';
+import type { ProjectFile } from '../../src/types/latex';
 import {
   clearEmergencyDraft,
   getEmergencyDraftKey,

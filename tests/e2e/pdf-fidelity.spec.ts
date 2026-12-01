@@ -28,8 +28,6 @@ This document exists to be measured, not read.
 \]
 \end{document}`;
 
-const PROFILE = { id: 'e2e-fidelity', email: 'fidelity@teeex.local', fullName: 'Playwright' };
-
 /** Opens the app, types the document, and waits for a page to render. */
 async function openAndCompile(
   page: Parameters<typeof openWorkspace>[0],

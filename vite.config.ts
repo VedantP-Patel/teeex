@@ -10,6 +10,7 @@ function buildConnectSrc(): string {
     'https://texlive2026.texlyre.org',
     'https://*.supabase.co',
     'wss://*.supabase.co',
+    'wss://relay.damus.io',
   ]);
 
   const customRemote = process.env.VITE_TEXLIVE_REMOTE_ENDPOINT;
