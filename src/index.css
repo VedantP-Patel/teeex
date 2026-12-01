@@ -213,6 +213,20 @@ input:focus, textarea:focus, select:focus {
   box-shadow: 0 0 0 2px var(--accent-cyan-glow);
 }
 
+.auth-input,
+.auth-input:focus {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+}
+
+.auth-input-wrap:focus-within,
+div:has(> .auth-input:focus) {
+  border-color: var(--border-focus) !important;
+  box-shadow: 0 0 0 2px var(--accent-cyan-glow);
+}
+
 /* Animations */
 @keyframes pulseSubtle {
   0%, 100% { transform: scale(1); opacity: 1; }
