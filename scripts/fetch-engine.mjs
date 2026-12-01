@@ -125,15 +125,10 @@ const option = (name, fallback) => {
   return i !== -1 && args[i + 1] ? args[i + 1] : fallback;
 };
 
-const isCloudflare = Boolean(
-  process.env.CF_PAGES === '1' ||
-  process.env.CF_PAGES ||
-  process.env.CF_PAGES_COMMIT_SHA ||
-  process.env.CF_PAGES_BRANCH ||
-  process.env.CLOUDFLARE_PAGES
-);
-const defaultProfile = isCloudflare ? 'pages' : 'pdftex';
-const profileName = option('profile', defaultProfile);
+// Always default to 'pdftex' even on Cloudflare Pages (CF_PAGES=1):
+// chunk-engine-assets.mjs splits >24 MiB assets into <=24 MiB static chunks
+// under dist/core/busytex/chunks/ before Cloudflare Pages uploads dist/.
+const profileName = option('profile', 'pdftex');
 const configuredBaseUrl = process.env.TEEEX_ENGINE_BASE_URL || DEFAULT_BASE_URL;
 const LOCAL_RELEASE = join(ROOT, 'tmp-busytex-assets', 'busytex');
 const force = flag('force');
